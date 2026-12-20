@@ -60,9 +60,17 @@ import {
 } from 'recharts';
 
 // --- Ініціалізація Firebase ---
-const firebaseConfig = JSON.parse(
-  typeof __firebase_config !== 'undefined' ? __firebase_config : '{}'
-);
+const firebaseConfig =
+  typeof __firebase_config !== 'undefined'
+    ? JSON.parse(__firebase_config)
+    : {
+        apiKey: 'AIzaSyD-ВАШ_КЛЮЧ',
+        authDomain: 'baristaflow-9183f.firebaseapp.com',
+        projectId: 'baristaflow-9183f',
+        storageBucket: 'baristaflow-9183f.firebasestorage.app',
+        messagingSenderId: '1234567890',
+        appId: '1:1234567890:web:abcdef',
+      };
 const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
 const db = app ? getFirestore(app) : null;
@@ -859,6 +867,20 @@ export default function App() {
   if (!settings.userName) {
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 ${themeClasses.bg}`}>
+        {toast && (
+          <div className="fixed top-4 right-4 z-50">
+            <div
+              className={`px-4 py-3 rounded-2xl shadow-xl border text-sm font-medium flex items-center gap-2 ${
+                toast.type === 'error'
+                  ? 'bg-red-600 text-white border-red-500'
+                  : 'bg-[#c07a45] text-white border-[#a86634]'
+              }`}
+            >
+              {toast.type === 'error' ? <AlertCircle className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+              {toast.message}
+            </div>
+          </div>
+        )}
         <div className={`w-full max-w-md rounded-3xl border p-6 sm:p-8 shadow-2xl ${themeClasses.card}`}>
           <div className="flex flex-col items-center text-center mb-6">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#c07a45] to-[#8c5228] flex items-center justify-center shadow-lg mb-4">
