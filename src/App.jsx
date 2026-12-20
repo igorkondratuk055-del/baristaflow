@@ -1852,8 +1852,15 @@ export default function App() {
 
                 <button
                   onClick={async () => {
-                    await saveSettings(settings);
-                    showToast('Налаштування збережено в хмарі! ☁️');
+                    const currentMonthKey = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
+                    const cleanedMonthlyRules = { ...(settings.monthlyRules || {}) };
+                    delete cleanedMonthlyRules[currentMonthKey];
+                    const nextSettings = {
+                      ...settings,
+                      monthlyRules: cleanedMonthlyRules,
+                    };
+                    await saveSettings(nextSettings);
+                    showToast('Налаштування збережено і застосовано до поточного місяця! ☁️');
                   }}
                   className={`w-full py-3 rounded-xl font-semibold shadow-lg transition hover:opacity-95 ${themeClasses.accentBg}`}
                 >
@@ -2020,8 +2027,9 @@ export default function App() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium mb-1">Бонус від каси в цьому місяці</label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {[
+                      { id: 'ladder', label: 'Шкала (драбинка)' },
                       { id: 'none', label: 'Без %' },
                       { id: 'tiered', label: 'Рівні' },
                       { id: 'single', label: 'Фікс %' },
