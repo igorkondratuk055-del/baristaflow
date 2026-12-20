@@ -6,6 +6,8 @@ import {
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
 } from 'firebase/auth';
 import {
   getFirestore,
@@ -47,6 +49,9 @@ import {
   Ban,
   CheckCircle2,
   KeyRound,
+  Eye,
+  EyeOff,
+  Download,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -217,6 +222,8 @@ export default function App() {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [onboardingName, setOnboardingName] = useState('');
   const [onboardingAge, setOnboardingAge] = useState('');
@@ -247,13 +254,14 @@ export default function App() {
     setTimeout(() => setToast(null), 3200);
   };
 
-  // --- Ініціалізація Auth ---
+  // --- Ініціалізація Auth (постійна сесія на телефоні/ПК) ---
   useEffect(() => {
     if (!auth) {
       setAuthReady(true);
       setLoadingData(false);
       return;
     }
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
@@ -263,6 +271,26 @@ export default function App() {
     });
     return () => unsub();
   }, []);
+
+  // --- Перехоплення PWA-запиту на встановлення (Android / Chrome) ---
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      showToast('BaristaFlow встановлюється! 🎉');
+    }
+    setDeferredPrompt(null);
+  };
 
   // --- Підписка на дані користувача з Firestore ---
   useEffect(() => {
@@ -821,13 +849,21 @@ export default function App() {
               <div className="relative">
                 <Lock className={`w-4 h-4 absolute left-3.5 top-3.5 ${themeClasses.textMuted}`} />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                   placeholder="Мінімум 6 символів"
-                  className={`w-full rounded-xl border pl-10 pr-4 py-2.5 text-sm outline-none transition ${themeClasses.input}`}
+                  className={`w-full rounded-xl border pl-10 pr-10 py-2.5 text-sm outline-none transition ${themeClasses.input}`}
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className={`absolute right-3 top-3 ${themeClasses.textMuted} hover:text-[#c9874e] transition`}
+                  title={showPassword ? 'Сховати пароль' : 'Показати пароль'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
@@ -1749,6 +1785,36 @@ export default function App() {
         </main>
       </div>
 
+      {/* Нижня навігаційна панель для телефонів (Mobile Bottom Bar) */}
+      <nav
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-lg px-2 py-2 flex items-center justify-around ${
+          isDark ? 'bg-[#181614]/95 border-[#2c2723]' : 'bg-white/95 border-[#e8dfd5]'
+        }`}
+        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      >
+        {[
+          { id: 'calendar', label: 'Календар', icon: CalendarIcon },
+          { id: 'stats', label: 'Статистика', icon: BarChart3 },
+          { id: 'ai', label: 'АІ', icon: Sparkles },
+          { id: 'settings', label: 'Меню', icon: Settings },
+          ...(isAdmin ? [{ id: 'admin', label: 'Адмін', icon: Shield }] : []),
+        ].map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl transition ${
+                active ? 'text-[#c9874e] bg-[#c07a45]/10' : themeClasses.textMuted
+              }`}
+            >
+              <tab.icon className="w-5 h-5" />
+              <span className="text-[10px] font-medium">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Модальне вікно входу в Адмін-панель */}
       {showAdminLoginModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -1801,6 +1867,15 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            {deferredPrompt && (
+              <button
+                onClick={handleInstallPwa}
+                className={`w-full mb-4 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 shadow-lg ${themeClasses.accentBg}`}
+              >
+                <Download className="w-4 h-4" />
+                Встановити BaristaFlow зараз
+              </button>
+            )}
             <div className="space-y-4 text-sm">
               <div className={`p-3.5 rounded-2xl border ${themeClasses.cardMuted}`}>
                 <p className="font-bold mb-1 flex items-center gap-1.5">
