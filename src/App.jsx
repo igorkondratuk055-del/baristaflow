@@ -60,13 +60,19 @@ import {
 } from 'recharts';
 
 // --- Ініціалізація Firebase ---
-const firebaseConfig = JSON.parse(
-  typeof __firebase_config !== 'undefined' ? __firebase_config : '{}'
-);
-const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
-const auth = app ? getAuth(app) : null;
-const db = app ? getFirestore(app) : null;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'barista-flow-app';
+const firebaseConfig = {
+  apiKey: "AIzaSyDN9A82W924F4eHSEqojdITysdpQfJlxHQ",
+  authDomain: "baristaflow-9183f.firebaseapp.com",
+  projectId: "baristaflow-9183f",
+  storageBucket: "baristaflow-9183f.firebasestorage.app",
+  messagingSenderId: "828704929286",
+  appId: "1:828704929286:web:31d465ec10397c6cef7587",
+  measurementId: "G-0J91VB9EKM"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = 'barista-flow-app';
 
 // Секретний код для входу в адмін-панель (змініть на свій за бажанням)
 const ADMIN_SECRET_CODE = 'barista2026';
@@ -239,6 +245,22 @@ export default function App() {
   // --- Ініціалізація Auth ---
   useEffect(() => {
     if (!auth) {
+      // Локальний режим: одразу підвантажуємо збережений профіль і зміни
+      try {
+        const savedSettings = localStorage.getItem('baristaflow_settings');
+        if (savedSettings) {
+          const parsed = JSON.parse(savedSettings);
+          if (parsed && parsed.userName) {
+            setSettings((prev) => ({ ...prev, ...parsed }));
+          }
+        }
+        const savedShifts = localStorage.getItem('baristaflow_shifts');
+        if (savedShifts) {
+          setShifts(JSON.parse(savedShifts));
+        }
+      } catch (e) {
+        console.error('LocalStorage load error:', e);
+      }
       setAuthReady(true);
       setLoadingData(false);
       return;
@@ -418,7 +440,16 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (!auth) return;
+    if (!auth) {
+      try {
+        localStorage.removeItem('baristaflow_settings');
+      } catch (e) {}
+      setSettings(DEFAULT_SETTINGS);
+      setAuthEmail('');
+      setAuthPassword('');
+      showToast('Ви вийшли з акаунту');
+      return;
+    }
     try {
       await signOut(auth);
       setSettings(DEFAULT_SETTINGS);
