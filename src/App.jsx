@@ -355,7 +355,33 @@ export default function App() {
     setAuthLoading(true);
     try {
       if (!auth) {
-        throw new Error('Firebase Auth не підключено');
+        // Локальний режим (без Firebase): зберігаємо профіль прямо в браузері/телефоні
+        const localProfile = {
+          ...DEFAULT_SETTINGS,
+          userName: authMode === 'register' ? onboardingName.trim() : (authEmail.split('@')[0] || 'Бариста'),
+          age: authMode === 'register' && onboardingAge ? Number(onboardingAge) : '',
+          phone: authMode === 'register' ? onboardingPhone.trim() : '',
+          email: authEmail.trim(),
+          baseRate: authMode === 'register' ? Number(onboardingRate) || 1330 : 1330,
+          anchorDate: authMode === 'register' ? onboardingAnchor || toDateKey(new Date()) : toDateKey(new Date()),
+        };
+        try {
+          const saved = localStorage.getItem('baristaflow_settings');
+          const parsed = saved ? JSON.parse(saved) : null;
+          const finalProfile = authMode === 'login' && parsed?.userName ? parsed : localProfile;
+          localStorage.setItem('baristaflow_settings', JSON.stringify(finalProfile));
+          const savedShifts = localStorage.getItem('baristaflow_shifts');
+          if (savedShifts) setShifts(JSON.parse(savedShifts));
+          setSettings(finalProfile);
+          showToast(
+            authMode === 'register'
+              ? `Акаунт створено! Вітаємо, ${finalProfile.userName} ☕`
+              : 'Успішний вхід! ☕'
+          );
+          return;
+        } catch (localErr) {
+          throw new Error('Помилка локального збереження');
+        }
       }
       if (authMode === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword);
@@ -408,7 +434,12 @@ export default function App() {
   // --- Функції збереження в хмару ---
   const saveSettings = async (newSettings) => {
     setSettings(newSettings);
-    if (!user || !db) return;
+    if (!user || !db) {
+      try {
+        localStorage.setItem('baristaflow_settings', JSON.stringify(newSettings));
+      } catch (e) {}
+      return;
+    }
     try {
       const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'settings');
       await setDoc(ref, newSettings, { merge: true });
@@ -419,7 +450,15 @@ export default function App() {
   };
 
   const saveShift = async (dateKey, shiftData) => {
-    setShifts((prev) => ({ ...prev, [dateKey]: shiftData }));
+    setShifts((prev) => {
+      const updated = { ...prev, [dateKey]: shiftData };
+      if (!user || !db) {
+        try {
+          localStorage.setItem('baristaflow_shifts', JSON.stringify(updated));
+        } catch (e) {}
+      }
+      return updated;
+    });
     if (!user || !db) return;
     try {
       const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'shifts', dateKey);
