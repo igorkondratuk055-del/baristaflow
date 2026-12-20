@@ -138,6 +138,11 @@ function calculateBonus(revenue, settings) {
     return { percent: p, bonus: (rev * p) / 100 };
   }
   const threshold = Number(settings.tierThreshold) || 0;
+  if (settings.bonusMode === 'overThreshold') {
+    if (rev <= threshold) return { percent: 0, bonus: 0 };
+    const p = Number(settings.tierHighPercent) || 0;
+    return { percent: p, bonus: ((rev - threshold) * p) / 100 };
+  }
   const p =
     rev >= threshold
       ? Number(settings.tierHighPercent) || 0
@@ -602,11 +607,12 @@ export default function App() {
     const monthlyMap = {};
 
     const cursor = new Date(startDate);
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
     while (cursor <= endDate) {
       const info = getDayInfo(new Date(cursor), true);
       const isBeforeStart = settings.workStartDate && info.key < settings.workStartDate;
-      const isPastOrToday = cursor <= now;
-      if (!isBeforeStart && info.isWorking && (info.hasRevenue || info.tips > 0 || isPastOrToday)) {
+      const isPastOrToday = cursor <= todayEnd;
+      if (!isBeforeStart && info.isWorking && isPastOrToday) {
         workedShifts += 1;
         totalBase += info.rate;
         totalBonus += info.bonus;
@@ -1367,7 +1373,7 @@ export default function App() {
                   </div>
                   <p className="text-2xl font-bold">{formatUAH(statsData.totalEarned)}</p>
                   <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                    Середнє: {formatUAH(statsData.avgPerShift)} / зміна
+                    {statsPeriod === 'month' ? 'За місяць на сьогодні • ' : ''}Середнє: {formatUAH(statsData.avgPerShift)}
                   </p>
                 </div>
 
@@ -1604,7 +1610,7 @@ export default function App() {
 
                 <div className="pt-2">
                   <label className="block text-sm font-medium mb-2">Режим бонусу від каси</label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => setSettings({ ...settings, bonusMode: 'none' })}
                       className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
@@ -1624,6 +1630,16 @@ export default function App() {
                       }`}
                     >
                       Два рівні (0% / 0.5%)
+                    </button>
+                    <button
+                      onClick={() => setSettings({ ...settings, bonusMode: 'overThreshold' })}
+                      className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
+                        settings.bonusMode === 'overThreshold'
+                          ? 'bg-amber-600/20 border-amber-500 text-amber-500'
+                          : themeClasses.cardMuted
+                      }`}
+                    >
+                      % понад поріг
                     </button>
                     <button
                       onClick={() => setSettings({ ...settings, bonusMode: 'single' })}
@@ -1652,6 +1668,28 @@ export default function App() {
                       onChange={(e) => setSettings({ ...settings, singlePercent: Number(e.target.value) })}
                       className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
                     />
+                  </div>
+                ) : settings.bonusMode === 'overThreshold' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">Поріг каси (грн)</label>
+                      <input
+                        type="number"
+                        value={settings.tierThreshold}
+                        onChange={(e) => setSettings({ ...settings, tierThreshold: Number(e.target.value) })}
+                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">% від суми понад поріг</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={settings.tierHighPercent}
+                        onChange={(e) => setSettings({ ...settings, tierHighPercent: Number(e.target.value) })}
+                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
