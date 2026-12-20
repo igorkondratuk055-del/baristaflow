@@ -60,19 +60,13 @@ import {
 } from 'recharts';
 
 // --- Ініціалізація Firebase ---
-const firebaseConfig = {
-  apiKey: "AIzaSyDN9A82W924F4eHSEqojdITysdpQfJlxHQ",
-  authDomain: "baristaflow-9183f.firebaseapp.com",
-  projectId: "baristaflow-9183f",
-  storageBucket: "baristaflow-9183f.firebasestorage.app",
-  messagingSenderId: "828704929286",
-  appId: "1:828704929286:web:31d465ec10397c6cef7587",
-  measurementId: "G-0J91VB9EKM"
-};
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = 'barista-flow-app';
+const firebaseConfig = JSON.parse(
+  typeof __firebase_config !== 'undefined' ? __firebase_config : '{}'
+);
+const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
+const auth = app ? getAuth(app) : null;
+const db = app ? getFirestore(app) : null;
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'barista-flow-app';
 
 // Секретний код для входу в адмін-панель (змініть на свій за бажанням)
 const ADMIN_SECRET_CODE = 'barista2026';
@@ -128,12 +122,15 @@ function calculateBonus(revenue, settings) {
   return { percent: p, bonus: (rev * p) / 100 };
 }
 
-function isWorkDayByPattern(date, anchorDateStr) {
+function isWorkDayByPattern(date, anchorDateStr, workDays = 2, offDays = 2) {
   if (!anchorDateStr) return false;
+  const w = Math.max(1, Number(workDays) || 2);
+  const o = Math.max(1, Number(offDays) || 2);
+  const cycle = w + o;
   const anchor = parseDateKey(anchorDateStr);
   const diff = diffDays(anchor, date);
-  const mod = ((diff % 4) + 4) % 4;
-  return mod === 0 || mod === 1;
+  const mod = ((diff % cycle) + cycle) % cycle;
+  return mod < w;
 }
 
 // --- Експоненційний відступ для запитів до Gemini API ---
@@ -173,10 +170,12 @@ const DEFAULT_SETTINGS = {
   baseRate: 1330,
   bonusMode: 'tiered', // 'single' | 'tiered'
   singlePercent: 1,
-  tierThreshold: 10000,
-  tierLowPercent: 0.5,
-  tierHighPercent: 1,
-  anchorDate: toDateKey(new Date()), // Перший з двох робочих днів циклу 2/2
+  tierThreshold: 30000,
+  tierLowPercent: 0,
+  tierHighPercent: 0.5,
+  scheduleWorkDays: 2,
+  scheduleOffDays: 2,
+  anchorDate: toDateKey(new Date()), // Перший робочий день циклу
   theme: 'dark', // 'dark' (еспресо-графіт) | 'light' (крем-лате)
 };
 
@@ -230,7 +229,7 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState([
     {
       role: 'model',
-      text: 'Привіт! Я твій АІ-помічник ☕ Запитуй про графік 2/2, найближчі вихідні, касу або підрахунок зарплати.',
+      text: 'Привіт! Я твій АІ-помічник ☕ Запитуй про графік, найближчі вихідні, касу або підрахунок зарплати.',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -245,22 +244,6 @@ export default function App() {
   // --- Ініціалізація Auth ---
   useEffect(() => {
     if (!auth) {
-      // Локальний режим: одразу підвантажуємо збережений профіль і зміни
-      try {
-        const savedSettings = localStorage.getItem('baristaflow_settings');
-        if (savedSettings) {
-          const parsed = JSON.parse(savedSettings);
-          if (parsed && parsed.userName) {
-            setSettings((prev) => ({ ...prev, ...parsed }));
-          }
-        }
-        const savedShifts = localStorage.getItem('baristaflow_shifts');
-        if (savedShifts) {
-          setShifts(JSON.parse(savedShifts));
-        }
-      } catch (e) {
-        console.error('LocalStorage load error:', e);
-      }
       setAuthReady(true);
       setLoadingData(false);
       return;
@@ -310,6 +293,7 @@ export default function App() {
       (err) => console.error('Shifts snapshot error:', err)
     );
 
+    // Перевірка статусу блокування поточного користувача
     const myRegistryRef = doc(db, 'artifacts', appId, 'public', 'data', 'users', user.uid);
     const unsubMyRegistry = onSnapshot(
       myRegistryRef,
@@ -377,33 +361,7 @@ export default function App() {
     setAuthLoading(true);
     try {
       if (!auth) {
-        // Локальний режим (без Firebase): зберігаємо профіль прямо в браузері/телефоні
-        const localProfile = {
-          ...DEFAULT_SETTINGS,
-          userName: authMode === 'register' ? onboardingName.trim() : (authEmail.split('@')[0] || 'Бариста'),
-          age: authMode === 'register' && onboardingAge ? Number(onboardingAge) : '',
-          phone: authMode === 'register' ? onboardingPhone.trim() : '',
-          email: authEmail.trim(),
-          baseRate: authMode === 'register' ? Number(onboardingRate) || 1330 : 1330,
-          anchorDate: authMode === 'register' ? onboardingAnchor || toDateKey(new Date()) : toDateKey(new Date()),
-        };
-        try {
-          const saved = localStorage.getItem('baristaflow_settings');
-          const parsed = saved ? JSON.parse(saved) : null;
-          const finalProfile = authMode === 'login' && parsed?.userName ? parsed : localProfile;
-          localStorage.setItem('baristaflow_settings', JSON.stringify(finalProfile));
-          const savedShifts = localStorage.getItem('baristaflow_shifts');
-          if (savedShifts) setShifts(JSON.parse(savedShifts));
-          setSettings(finalProfile);
-          showToast(
-            authMode === 'register'
-              ? `Акаунт створено! Вітаємо, ${finalProfile.userName} ☕`
-              : 'Успішний вхід! ☕'
-          );
-          return;
-        } catch (localErr) {
-          throw new Error('Помилка локального збереження');
-        }
+        throw new Error('Firebase Auth не підключено');
       }
       if (authMode === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword);
@@ -440,16 +398,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (!auth) {
-      try {
-        localStorage.removeItem('baristaflow_settings');
-      } catch (e) {}
-      setSettings(DEFAULT_SETTINGS);
-      setAuthEmail('');
-      setAuthPassword('');
-      showToast('Ви вийшли з акаунту');
-      return;
-    }
+    if (!auth) return;
     try {
       await signOut(auth);
       setSettings(DEFAULT_SETTINGS);
@@ -465,12 +414,7 @@ export default function App() {
   // --- Функції збереження в хмару ---
   const saveSettings = async (newSettings) => {
     setSettings(newSettings);
-    if (!user || !db) {
-      try {
-        localStorage.setItem('baristaflow_settings', JSON.stringify(newSettings));
-      } catch (e) {}
-      return;
-    }
+    if (!user || !db) return;
     try {
       const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'settings');
       await setDoc(ref, newSettings, { merge: true });
@@ -481,15 +425,7 @@ export default function App() {
   };
 
   const saveShift = async (dateKey, shiftData) => {
-    setShifts((prev) => {
-      const updated = { ...prev, [dateKey]: shiftData };
-      if (!user || !db) {
-        try {
-          localStorage.setItem('baristaflow_shifts', JSON.stringify(updated));
-        } catch (e) {}
-      }
-      return updated;
-    });
+    setShifts((prev) => ({ ...prev, [dateKey]: shiftData }));
     if (!user || !db) return;
     try {
       const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'shifts', dateKey);
@@ -504,7 +440,12 @@ export default function App() {
   const getDayInfo = (date, isCurrentMonth = true) => {
     const key = toDateKey(date);
     const shift = shifts[key] || null;
-    const patternWork = isWorkDayByPattern(date, settings.anchorDate);
+    const patternWork = isWorkDayByPattern(
+      date,
+      settings.anchorDate,
+      settings.scheduleWorkDays ?? 2,
+      settings.scheduleOffDays ?? 2
+    );
     const effectiveType = shift?.type || (patternWork ? 'work' : 'off');
     const isWorking = effectiveType === 'work' || effectiveType === 'extra';
     const revenue = Number(shift?.revenue) || 0;
@@ -538,7 +479,7 @@ export default function App() {
     const month = currentMonth.getMonth();
     const firstDay = new Date(year, month, 1);
     const lastDay = new Date(year, month + 1, 0);
-    const startWeekday = (firstDay.getDay() + 6) % 7;
+    const startWeekday = (firstDay.getDay() + 6) % 7; // 0 = Пн
     const days = [];
 
     for (let i = startWeekday - 1; i >= 0; i--) {
@@ -737,7 +678,7 @@ export default function App() {
     setChatLoading(true);
 
     const today = new Date();
-    const systemPrompt = `Ти — дружній, турботливий та розумний АІ-помічник для баристи на ім'я ${settings.userName || 'подруга'}${settings.age ? ` (${settings.age} р.)` : ''}, яка працює у кав'ярні «${settings.coffeeShopName}» за графіком 2 через 2.
+    const systemPrompt = `Ти — дружній, турботливий та розумний АІ-помічник для баристи на ім'я ${settings.userName || 'подруга'}${settings.age ? ` (${settings.age} р.)` : ''}, яка працює у кав'ярні «${settings.coffeeShopName}» за графіком ${settings.scheduleWorkDays ?? 2} через ${settings.scheduleOffDays ?? 2}.
 Відповідай ВИКЛЮЧНО українською мовою, лаконічно, тепло і з точними підрахунками (можеш використовувати доречні емодзі кави ☕, грошей 💰, календаря 📅).
 
 Актуальні дані користувача на ${toDateKey(today)}:
@@ -777,6 +718,7 @@ export default function App() {
 
   const isDark = settings.theme !== 'light';
 
+  // --- Кольори теми ---
   const themeClasses = {
     bg: isDark ? 'bg-[#121110] text-[#ede7e1]' : 'bg-[#f8f5f0] text-[#2a221d]',
     sidebar: isDark ? 'bg-[#181614] border-[#2c2723]' : 'bg-[#ffffff] border-[#e8dfd5]',
@@ -791,6 +733,7 @@ export default function App() {
       : 'bg-[#fcfaf7] border-[#d9cec1] text-[#2a221d] placeholder-[#9c8c7e] focus:border-[#b8733b]',
   };
 
+  // --- Екран завантаження ---
   if (loadingData || !authReady) {
     return (
       <div className="min-h-screen bg-[#121110] flex flex-col items-center justify-center text-[#ede7e1] p-4">
@@ -800,6 +743,7 @@ export default function App() {
     );
   }
 
+  // --- Екран входу / реєстрації ---
   if (!settings.userName) {
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 ${themeClasses.bg}`}>
@@ -810,10 +754,11 @@ export default function App() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight">BaristaFlow</h1>
             <p className={`text-sm mt-1 ${themeClasses.textMuted}`}>
-              Графік 2/2, каса та зарплата з АІ-помічником
+              Графік, каса та зарплата з АІ-помічником
             </p>
           </div>
 
+          {/* Перемикач Вхід / Реєстрація */}
           <div className={`grid grid-cols-2 p-1 rounded-2xl border mb-5 ${themeClasses.cardMuted}`}>
             <button
               type="button"
@@ -965,6 +910,7 @@ export default function App() {
     );
   }
 
+  // --- Якщо акаунт заблоковано адміністратором ---
   if (isBlocked && !isAdmin) {
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 ${themeClasses.bg}`}>
@@ -987,6 +933,7 @@ export default function App() {
     );
   }
 
+  // --- Попередній розрахунок у модальному вікні ---
   const previewRate =
     modalCustomRate !== '' ? Number(modalCustomRate) : Number(settings.baseRate) || 0;
   const previewBonusObj = calculateBonus(modalRevenue, settings);
@@ -998,6 +945,7 @@ export default function App() {
 
   return (
     <div className={`min-h-screen transition-colors duration-300 flex ${themeClasses.bg}`}>
+      {/* Toast-сповіщення */}
       {toast && (
         <div className="fixed top-4 right-4 z-50">
           <div
@@ -1013,6 +961,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Бічна панель для ПК */}
       <aside className={`hidden md:flex flex-col w-64 border-r shrink-0 sticky top-0 h-screen p-4 ${themeClasses.sidebar}`}>
         <div className="flex items-center gap-3 px-2 mb-8">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#c07a45] to-[#8c5228] flex items-center justify-center shadow-md">
@@ -1076,6 +1025,7 @@ export default function App() {
         </div>
       </aside>
 
+      {/* Права частина (Контент) */}
       <div className="flex-1 flex flex-col min-w-0 pb-24 md:pb-8">
         <header
           className={`md:hidden sticky top-0 z-30 border-b backdrop-blur-lg ${
@@ -1108,8 +1058,8 @@ export default function App() {
         </header>
 
         <main className="max-w-5xl w-full mx-auto px-4 py-5 space-y-5">
-        {activeTab === 'calendar' && (
-          <>
+          {/* ================= Вкладка 1: КАЛЕНДАР ================= */}
+          {activeTab === 'calendar' && (
             <div className={`rounded-3xl border p-4 sm:p-6 ${themeClasses.card}`}>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-2">
@@ -1143,7 +1093,7 @@ export default function App() {
                   className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition hover:opacity-95 ${themeClasses.accentBg}`}
                 >
                   <RefreshCw className="w-4 h-4" />
-                  Графік 2/2
+                  Графік {settings.scheduleWorkDays ?? 2}/{settings.scheduleOffDays ?? 2}
                 </button>
               </div>
 
@@ -1231,7 +1181,7 @@ export default function App() {
               <div className={`flex flex-wrap items-center gap-4 mt-5 pt-4 border-t text-xs ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-full bg-[#c9874e]/80" />
-                  <span>Робоча зміна (2/2)</span>
+                  <span>Робоча зміна ({settings.scheduleWorkDays ?? 2}/{settings.scheduleOffDays ?? 2})</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-full bg-emerald-500/80" />
@@ -1247,535 +1197,539 @@ export default function App() {
                 </div>
               </div>
             </div>
-          </>
-        )}
+          )}
 
-        {activeTab === 'stats' && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-bold flex items-center gap-2">
-                <BarChart3 className="w-5 h-5 text-amber-500" />
-                Статистика та прибуток
-              </h2>
-              <div className={`inline-flex p-1 rounded-2xl border ${themeClasses.card}`}>
+          {/* ================= Вкладка 2: СТАТИСТИКА ================= */}
+          {activeTab === 'stats' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5 text-amber-500" />
+                  Статистика та прибуток
+                </h2>
+                <div className={`inline-flex p-1 rounded-2xl border ${themeClasses.card}`}>
+                  {[
+                    { id: 'month', label: 'Місяць' },
+                    { id: 'halfYear', label: 'Пів року' },
+                    { id: 'year', label: 'Рік' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => setStatsPeriod(p.id)}
+                      className={`px-4 py-1.5 rounded-xl text-sm font-medium transition ${
+                        statsPeriod === p.id ? 'bg-amber-600 text-white shadow' : themeClasses.textMuted
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-2 text-amber-500 font-medium">
+                    <Wallet className="w-4 h-4" /> Зароблено всього
+                  </div>
+                  <p className="text-2xl font-bold">{formatUAH(statsData.totalEarned)}</p>
+                  <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
+                    Середнє: {formatUAH(statsData.avgPerShift)} / зміна
+                  </p>
+                </div>
+
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-2 text-emerald-500 font-medium">
+                    <TrendingUp className="w-4 h-4" /> Бонус від каси
+                  </div>
+                  <p className="text-2xl font-bold">{formatUAH(statsData.totalBonus)}</p>
+                  <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
+                    З каси {formatUAH(statsData.totalRevenue)}
+                  </p>
+                </div>
+
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-2 text-sky-500 font-medium">
+                    <Clock className="w-4 h-4" /> Базова ставка
+                  </div>
+                  <p className="text-2xl font-bold">{formatUAH(statsData.totalBase)}</p>
+                  <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
+                    За {statsData.workedShifts} змін
+                  </p>
+                </div>
+
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-2 text-purple-500 font-medium">
+                    <Coins className="w-4 h-4" /> Чайові
+                  </div>
+                  <p className="text-2xl font-bold">{formatUAH(statsData.totalTips)}</p>
+                  <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
+                    Приємний бонус ☕
+                  </p>
+                </div>
+              </div>
+
+              <div className={`rounded-3xl border p-4 sm:p-6 ${themeClasses.card}`}>
+                <h3 className="font-bold mb-4">Динаміка заробітку (Ставка + Бонус + Чайові)</h3>
+                {statsData.chartData.length > 0 ? (
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={statsData.chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#33241c' : '#e6d7c8'} />
+                        <XAxis dataKey="name" stroke={isDark ? '#b59e8d' : '#7a6150'} fontSize={12} />
+                        <YAxis stroke={isDark ? '#b59e8d' : '#7a6150'} fontSize={12} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: isDark ? '#211813' : '#fff',
+                            borderColor: isDark ? '#3d2c22' : '#e6d7c8',
+                            borderRadius: '12px',
+                          }}
+                        />
+                        <Legend />
+                        <Bar dataKey="base" name="Ставка" stackId="a" fill="#d97706" radius={[0, 0, 4, 4]} />
+                        <Bar dataKey="bonus" name="Бонус (%)" stackId="a" fill="#10b981" />
+                        <Bar dataKey="tips" name="Чайові" stackId="a" fill="#a855f7" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <p className={`text-sm py-12 text-center ${themeClasses.textMuted}`}>
+                    За цей період ще немає записаних змін.
+                  </p>
+                )}
+              </div>
+
+              <div className={`rounded-3xl border overflow-hidden ${themeClasses.card}`}>
+                <div className="p-4 sm:p-6 border-b border-inherit">
+                  <h3 className="font-bold">Деталі відпрацьованих змін</h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className={themeClasses.cardMuted}>
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Дата</th>
+                        <th className="px-4 py-3 font-medium">Каса</th>
+                        <th className="px-4 py-3 font-medium">% бонус</th>
+                        <th className="px-4 py-3 font-medium">Чайові</th>
+                        <th className="px-4 py-3 font-medium text-right">Разом</th>
+                      </tr>
+                    </thead>
+                    <tbody className={`divide-y ${isDark ? 'divide-[#2e2119]' : 'divide-[#ebe0d5]'}`}>
+                      {statsData.detailedList.slice(0, 30).map((item) => (
+                        <tr
+                          key={item.key}
+                          onClick={() => openDayModal(item)}
+                          className="hover:bg-amber-500/5 cursor-pointer transition"
+                        >
+                          <td className="px-4 py-3 font-medium">
+                            {item.date.getDate()} {UA_MONTHS_GEN[item.date.getMonth()]}
+                            {item.note && (
+                              <span className={`block text-xs font-normal ${themeClasses.textMuted}`}>
+                                {item.note}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">{item.revenue > 0 ? formatUAH(item.revenue) : '—'}</td>
+                          <td className="px-4 py-3 text-emerald-500">
+                            {item.bonus > 0 ? `+${formatUAH(item.bonus)} (${item.percent}%)` : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-purple-400">
+                            {item.tips > 0 ? formatUAH(item.tips) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold text-amber-500">
+                            {formatUAH(item.total)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= Вкладка 3: АІ-ПОМІЧНИК ================= */}
+          {activeTab === 'ai' && (
+            <div className={`rounded-3xl border flex flex-col h-[70vh] overflow-hidden ${themeClasses.card}`}>
+              <div className={`p-4 border-b flex items-center gap-3 ${isDark ? 'border-[#33241c]' : 'border-[#e6d7c8]'}`}>
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center">
+                  <Sparkles className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h2 className="font-bold">АІ-помічник баристи</h2>
+                  <p className={`text-xs ${themeClasses.textMuted}`}>Знає твій графік, касу та зарплату</p>
+                </div>
+              </div>
+
+              <div className="px-4 pt-3 flex gap-2 overflow-x-auto pb-2 no-scrollbar">
                 {[
-                  { id: 'month', label: 'Місяць' },
-                  { id: 'halfYear', label: 'Пів року' },
-                  { id: 'year', label: 'Рік' },
-                ].map((p) => (
+                  'Скільки я вже заробила цього місяця?',
+                  'Які мої найближчі вихідні?',
+                  'Скільки треба зробити каси, щоб вийти на 30 000 ₴?',
+                ].map((q) => (
                   <button
-                    key={p.id}
-                    onClick={() => setStatsPeriod(p.id)}
-                    className={`px-4 py-1.5 rounded-xl text-sm font-medium transition ${
-                      statsPeriod === p.id ? 'bg-amber-600 text-white shadow' : themeClasses.textMuted
-                    }`}
+                    key={q}
+                    onClick={() => handleSendChat(q)}
+                    className={`whitespace-nowrap text-xs px-3 py-1.5 rounded-full border transition hover:border-amber-500 ${themeClasses.cardMuted}`}
                   >
-                    {p.label}
+                    {q}
                   </button>
                 ))}
               </div>
-            </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-2 text-amber-500 font-medium">
-                  <Wallet className="w-4 h-4" /> Зароблено всього
-                </div>
-                <p className="text-2xl font-bold">{formatUAH(statsData.totalEarned)}</p>
-                <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                  Середнє: {formatUAH(statsData.avgPerShift)} / зміна
-                </p>
-              </div>
-
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-2 text-emerald-500 font-medium">
-                  <TrendingUp className="w-4 h-4" /> Бонус від каси
-                </div>
-                <p className="text-2xl font-bold">{formatUAH(statsData.totalBonus)}</p>
-                <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                  З каси {formatUAH(statsData.totalRevenue)}
-                </p>
-              </div>
-
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-2 text-sky-500 font-medium">
-                  <Clock className="w-4 h-4" /> Базова ставка
-                </div>
-                <p className="text-2xl font-bold">{formatUAH(statsData.totalBase)}</p>
-                <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                  За {statsData.workedShifts} змін
-                </p>
-              </div>
-
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-2 text-purple-500 font-medium">
-                  <Coins className="w-4 h-4" /> Чайові
-                </div>
-                <p className="text-2xl font-bold">{formatUAH(statsData.totalTips)}</p>
-                <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                  Приємний бонус ☕
-                </p>
-              </div>
-            </div>
-
-            <div className={`rounded-3xl border p-4 sm:p-6 ${themeClasses.card}`}>
-              <h3 className="font-bold mb-4">Динаміка заробітку (Ставка + Бонус + Чайові)</h3>
-              {statsData.chartData.length > 0 ? (
-                <div className="h-72 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={statsData.chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#33241c' : '#e6d7c8'} />
-                      <XAxis dataKey="name" stroke={isDark ? '#b59e8d' : '#7a6150'} fontSize={12} />
-                      <YAxis stroke={isDark ? '#b59e8d' : '#7a6150'} fontSize={12} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: isDark ? '#211813' : '#fff',
-                          borderColor: isDark ? '#3d2c22' : '#e6d7c8',
-                          borderRadius: '12px',
-                        }}
-                      />
-                      <Legend />
-                      <Bar dataKey="base" name="Ставка" stackId="a" fill="#d97706" radius={[0, 0, 4, 4]} />
-                      <Bar dataKey="bonus" name="Бонус (%)" stackId="a" fill="#10b981" />
-                      <Bar dataKey="tips" name="Чайові" stackId="a" fill="#a855f7" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <p className={`text-sm py-12 text-center ${themeClasses.textMuted}`}>
-                  За цей період ще немає записаних змін.
-                </p>
-              )}
-            </div>
-
-            <div className={`rounded-3xl border overflow-hidden ${themeClasses.card}`}>
-              <div className="p-4 sm:p-6 border-b border-inherit">
-                <h3 className="font-bold">Деталі відпрацьованих змін</h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className={themeClasses.cardMuted}>
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Дата</th>
-                      <th className="px-4 py-3 font-medium">Каса</th>
-                      <th className="px-4 py-3 font-medium">% бонус</th>
-                      <th className="px-4 py-3 font-medium">Чайові</th>
-                      <th className="px-4 py-3 font-medium text-right">Разом</th>
-                    </tr>
-                  </thead>
-                  <tbody className={`divide-y ${isDark ? 'divide-[#2e2119]' : 'divide-[#ebe0d5]'}`}>
-                    {statsData.detailedList.slice(0, 30).map((item) => (
-                      <tr
-                        key={item.key}
-                        onClick={() => openDayModal(item)}
-                        className="hover:bg-amber-500/5 cursor-pointer transition"
-                      >
-                        <td className="px-4 py-3 font-medium">
-                          {item.date.getDate()} {UA_MONTHS_GEN[item.date.getMonth()]}
-                          {item.note && (
-                            <span className={`block text-xs font-normal ${themeClasses.textMuted}`}>
-                              {item.note}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">{item.revenue > 0 ? formatUAH(item.revenue) : '—'}</td>
-                        <td className="px-4 py-3 text-emerald-500">
-                          {item.bonus > 0 ? `+${formatUAH(item.bonus)} (${item.percent}%)` : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-purple-400">
-                          {item.tips > 0 ? formatUAH(item.tips) : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-bold text-amber-500">
-                          {formatUAH(item.total)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'ai' && (
-          <div className={`rounded-3xl border flex flex-col h-[70vh] overflow-hidden ${themeClasses.card}`}>
-            <div className={`p-4 border-b flex items-center gap-3 ${isDark ? 'border-[#33241c]' : 'border-[#e6d7c8]'}`}>
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h2 className="font-bold">АІ-помічник баристи</h2>
-                <p className={`text-xs ${themeClasses.textMuted}`}>Знає твій графік, касу та зарплату</p>
-              </div>
-            </div>
-
-            <div className="px-4 pt-3 flex gap-2 overflow-x-auto pb-2 no-scrollbar">
-              {[
-                'Скільки я вже заробила цього місяця?',
-                'Які мої найближчі вихідні?',
-                'Скільки треба зробити каси, щоб вийти на 30 000 ₴?',
-              ].map((q) => (
-                <button
-                  key={q}
-                  onClick={() => handleSendChat(q)}
-                  className={`whitespace-nowrap text-xs px-3 py-1.5 rounded-full border transition hover:border-amber-500 ${themeClasses.cardMuted}`}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {chatMessages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {chatMessages.map((msg, idx) => (
                   <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                      msg.role === 'user'
-                        ? 'bg-amber-600 text-white rounded-br-sm'
-                        : `${themeClasses.cardMuted} border rounded-bl-sm`
-                    }`}
+                    key={idx}
+                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
-                    {msg.text}
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                        msg.role === 'user'
+                          ? 'bg-amber-600 text-white rounded-br-sm'
+                          : `${themeClasses.cardMuted} border rounded-bl-sm`
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
                   </div>
-                </div>
-              ))}
-              {chatLoading && (
-                <div className="flex justify-start">
-                  <div className={`px-4 py-2.5 rounded-2xl border text-sm ${themeClasses.cardMuted}`}>
-                    Думаю... ☕
+                ))}
+                {chatLoading && (
+                  <div className="flex justify-start">
+                    <div className={`px-4 py-2.5 rounded-2xl border text-sm ${themeClasses.cardMuted}`}>
+                      Думаю... ☕
+                    </div>
                   </div>
-                </div>
-              )}
-              <div ref={chatEndRef} />
-            </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendChat();
-              }}
-              className={`p-3 border-t flex items-center gap-2 ${isDark ? 'border-[#33241c]' : 'border-[#e6d7c8]'}`}
-            >
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Запитай про графік, касу або зарплату..."
-                className={`flex-1 rounded-xl border px-4 py-2.5 text-sm outline-none ${themeClasses.input}`}
-              />
-              <button
-                type="submit"
-                disabled={chatLoading || !chatInput.trim()}
-                className="p-2.5 rounded-xl bg-amber-600 text-white hover:bg-amber-500 disabled:opacity-50 transition"
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendChat();
+                }}
+                className={`p-3 border-t flex items-center gap-2 ${isDark ? 'border-[#33241c]' : 'border-[#e6d7c8]'}`}
               >
-                <Send className="w-5 h-5" />
-              </button>
-            </form>
-          </div>
-        )}
-
-        {activeTab === 'settings' && (
-          <div className="max-w-2xl mx-auto space-y-5">
-            <div className={`rounded-3xl border p-6 space-y-4 ${themeClasses.card}`}>
-              <h2 className="text-xl font-bold flex items-center gap-2 mb-2">
-                <User className="w-5 h-5 text-[#c9874e]" />
-                Профіль та умови оплати
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">Ім'я</label>
-                  <input
-                    type="text"
-                    value={settings.userName}
-                    onChange={(e) => setSettings({ ...settings, userName: e.target.value })}
-                    className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Вік</label>
-                  <input
-                    type="number"
-                    value={settings.age || ''}
-                    onChange={(e) => setSettings({ ...settings, age: e.target.value })}
-                    className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">Телефон</label>
-                  <input
-                    type="tel"
-                    value={settings.phone || ''}
-                    onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                    className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Назва кав'ярні</label>
-                  <input
-                    type="text"
-                    value={settings.coffeeShopName}
-                    onChange={(e) => setSettings({ ...settings, coffeeShopName: e.target.value })}
-                    className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-1">Базова ставка за зміну (грн)</label>
                 <input
-                  type="number"
-                  value={settings.baseRate}
-                  onChange={(e) => setSettings({ ...settings, baseRate: Number(e.target.value) })}
-                  className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Запитай про графік, касу або зарплату..."
+                  className={`flex-1 rounded-xl border px-4 py-2.5 text-sm outline-none ${themeClasses.input}`}
                 />
-              </div>
+                <button
+                  type="submit"
+                  disabled={chatLoading || !chatInput.trim()}
+                  className="p-2.5 rounded-xl bg-amber-600 text-white hover:bg-amber-500 disabled:opacity-50 transition"
+                >
+                  <Send className="w-5 h-5" />
+                </button>
+              </form>
+            </div>
+          )}
 
-              <div className="pt-2">
-                <label className="block text-sm font-medium mb-2">Режим бонусу від каси</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setSettings({ ...settings, bonusMode: 'tiered' })}
-                    className={`py-2.5 px-3 rounded-xl border text-sm font-medium transition ${
-                      settings.bonusMode === 'tiered'
-                        ? 'bg-amber-600/20 border-amber-500 text-amber-500'
-                        : themeClasses.cardMuted
-                    }`}
-                  >
-                    Два рівні (напр. 0.5% / 1%)
-                  </button>
-                  <button
-                    onClick={() => setSettings({ ...settings, bonusMode: 'single' })}
-                    className={`py-2.5 px-3 rounded-xl border text-sm font-medium transition ${
-                      settings.bonusMode === 'single'
-                        ? 'bg-amber-600/20 border-amber-500 text-amber-500'
-                        : themeClasses.cardMuted
-                    }`}
-                  >
-                    Фіксований %
-                  </button>
+          {/* ================= Вкладка 4: НАЛАШТУВАННЯ ================= */}
+          {activeTab === 'settings' && (
+            <div className="max-w-2xl mx-auto space-y-5">
+              <div className={`rounded-3xl border p-6 space-y-4 ${themeClasses.card}`}>
+                <h2 className="text-xl font-bold flex items-center gap-2 mb-2">
+                  <User className="w-5 h-5 text-[#c9874e]" />
+                  Профіль та умови оплати
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Ім'я</label>
+                    <input
+                      type="text"
+                      value={settings.userName}
+                      onChange={(e) => setSettings({ ...settings, userName: e.target.value })}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Вік</label>
+                    <input
+                      type="number"
+                      value={settings.age || ''}
+                      onChange={(e) => setSettings({ ...settings, age: e.target.value })}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
+                    />
+                  </div>
                 </div>
-              </div>
 
-              {settings.bonusMode === 'single' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Телефон</label>
+                    <input
+                      type="tel"
+                      value={settings.phone || ''}
+                      onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Назва кав'ярні</label>
+                    <input
+                      type="text"
+                      value={settings.coffeeShopName}
+                      onChange={(e) => setSettings({ ...settings, coffeeShopName: e.target.value })}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-sm font-medium mb-1">Відсоток від каси (%)</label>
+                  <label className="block text-sm font-medium mb-1">Базова ставка за зміну (грн)</label>
                   <input
                     type="number"
-                    step="0.1"
-                    value={settings.singlePercent}
-                    onChange={(e) => setSettings({ ...settings, singlePercent: Number(e.target.value) })}
+                    value={settings.baseRate}
+                    onChange={(e) => setSettings({ ...settings, baseRate: Number(e.target.value) })}
                     className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
                   />
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Поріг каси (грн)</label>
-                    <input
-                      type="number"
-                      value={settings.tierThreshold}
-                      onChange={(e) => setSettings({ ...settings, tierThreshold: Number(e.target.value) })}
-                      className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
-                    />
+
+                <div className="pt-2">
+                  <label className="block text-sm font-medium mb-2">Режим бонусу від каси</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => setSettings({ ...settings, bonusMode: 'tiered' })}
+                      className={`py-2.5 px-3 rounded-xl border text-sm font-medium transition ${
+                        settings.bonusMode === 'tiered'
+                          ? 'bg-amber-600/20 border-amber-500 text-amber-500'
+                          : themeClasses.cardMuted
+                      }`}
+                    >
+                      Два рівні (напр. 0% / 0.5%)
+                    </button>
+                    <button
+                      onClick={() => setSettings({ ...settings, bonusMode: 'single' })}
+                      className={`py-2.5 px-3 rounded-xl border text-sm font-medium transition ${
+                        settings.bonusMode === 'single'
+                          ? 'bg-amber-600/20 border-amber-500 text-amber-500'
+                          : themeClasses.cardMuted
+                      }`}
+                    >
+                      Фіксований %
+                    </button>
                   </div>
+                </div>
+
+                {settings.bonusMode === 'single' ? (
                   <div>
-                    <label className="block text-xs font-medium mb-1">% до порогу</label>
+                    <label className="block text-sm font-medium mb-1">Відсоток від каси (%)</label>
                     <input
                       type="number"
                       step="0.1"
-                      value={settings.tierLowPercent}
-                      onChange={(e) => setSettings({ ...settings, tierLowPercent: Number(e.target.value) })}
-                      className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
+                      value={settings.singlePercent}
+                      onChange={(e) => setSettings({ ...settings, singlePercent: Number(e.target.value) })}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">% від порогу і вище</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={settings.tierHighPercent}
-                      onChange={(e) => setSettings({ ...settings, tierHighPercent: Number(e.target.value) })}
-                      className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
-                    />
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">Поріг каси (грн)</label>
+                      <input
+                        type="number"
+                        value={settings.tierThreshold}
+                        onChange={(e) => setSettings({ ...settings, tierThreshold: Number(e.target.value) })}
+                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">% до порогу</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={settings.tierLowPercent}
+                        onChange={(e) => setSettings({ ...settings, tierLowPercent: Number(e.target.value) })}
+                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium mb-1">% від порогу і вище</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={settings.tierHighPercent}
+                        onChange={(e) => setSettings({ ...settings, tierHighPercent: Number(e.target.value) })}
+                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
+                      />
+                    </div>
                   </div>
+                )}
+
+                <button
+                  onClick={async () => {
+                    await saveSettings(settings);
+                    showToast('Налаштування збережено в хмарі! ☁️');
+                  }}
+                  className={`w-full py-3 rounded-xl font-semibold shadow-lg transition hover:opacity-95 ${themeClasses.accentBg}`}
+                >
+                  Зберегти налаштування
+                </button>
+
+                <div className={`pt-4 border-t flex flex-wrap gap-2 justify-between ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
+                  <button
+                    onClick={() => setShowPwaModal(true)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${themeClasses.cardMuted}`}
+                  >
+                    <Smartphone className="w-4 h-4 text-[#c9874e]" />
+                    Як встановити на телефон
+                  </button>
+                  <button
+                    onClick={() => (isAdmin ? setActiveTab('admin') : setShowAdminLoginModal(true))}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${
+                      isAdmin
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
+                        : themeClasses.cardMuted
+                    }`}
+                  >
+                    <Shield className="w-4 h-4" />
+                    {isAdmin ? 'Відкрити Адмін-панель' : 'Адмін-вхід'}
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm font-medium hover:bg-red-500/20 transition"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Вийти з акаунту
+                  </button>
                 </div>
-              )}
-
-              <button
-                onClick={async () => {
-                  await saveSettings(settings);
-                  showToast('Налаштування збережено в хмарі! ☁️');
-                }}
-                className={`w-full py-3 rounded-xl font-semibold shadow-lg transition hover:opacity-95 ${themeClasses.accentBg}`}
-              >
-                Зберегти налаштування
-              </button>
-
-              <div className={`pt-4 border-t flex flex-wrap gap-2 justify-between ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
-                <button
-                  onClick={() => setShowPwaModal(true)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${themeClasses.cardMuted}`}
-                >
-                  <Smartphone className="w-4 h-4 text-[#c9874e]" />
-                  Як встановити на телефон
-                </button>
-                <button
-                  onClick={() => (isAdmin ? setActiveTab('admin') : setShowAdminLoginModal(true))}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${
-                    isAdmin
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-                      : themeClasses.cardMuted
-                  }`}
-                >
-                  <Shield className="w-4 h-4" />
-                  {isAdmin ? 'Відкрити Адмін-панель' : 'Адмін-вхід'}
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm font-medium hover:bg-red-500/20 transition"
-                >
-                  <LogOut className="w-4 h-4" />
-                  Вийти з акаунту
-                </button>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {activeTab === 'admin' && isAdmin && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-[#c9874e]" />
-                  Адмін-панель керування
-                </h2>
-                <p className={`text-xs mt-0.5 ${themeClasses.textMuted}`}>
-                  Загальна статистика по всіх баристах та керування доступом
-                </p>
+          {/* ================= Вкладка 5: АДМІН-ПАНЕЛЬ ================= */}
+          {activeTab === 'admin' && isAdmin && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold flex items-center gap-2">
+                    <Shield className="w-5 h-5 text-[#c9874e]" />
+                    Адмін-панель керування
+                  </h2>
+                  <p className={`text-xs mt-0.5 ${themeClasses.textMuted}`}>
+                    Загальна статистика по всіх баристах та керування доступом
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setIsAdmin(false);
+                    setActiveTab('calendar');
+                    showToast('Ви вийшли з режиму адміна');
+                  }}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-medium ${themeClasses.cardMuted}`}
+                >
+                  Вийти з адмінки
+                </button>
               </div>
-              <button
-                onClick={() => {
-                  setIsAdmin(false);
-                  setActiveTab('calendar');
-                  showToast('Ви вийшли з режиму адміна');
-                }}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-medium ${themeClasses.cardMuted}`}
-              >
-                Вийти з адмінки
-              </button>
-            </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-1.5 text-[#c9874e] font-medium">
-                  <Users className="w-4 h-4" /> Акаунтів
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-1.5 text-[#c9874e] font-medium">
+                    <Users className="w-4 h-4" /> Акаунтів
+                  </div>
+                  <p className="text-2xl font-bold">{allUsersRegistry.length}</p>
                 </div>
-                <p className="text-2xl font-bold">{allUsersRegistry.length}</p>
-              </div>
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-1.5 text-emerald-500 font-medium">
-                  <TrendingUp className="w-4 h-4" /> Сумарна каса
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-1.5 text-emerald-500 font-medium">
+                    <TrendingUp className="w-4 h-4" /> Сумарна каса
+                  </div>
+                  <p className="text-2xl font-bold">
+                    {formatUAH(allUsersRegistry.reduce((s, u) => s + (u.totalRevenue || 0), 0))}
+                  </p>
                 </div>
-                <p className="text-2xl font-bold">
-                  {formatUAH(allUsersRegistry.reduce((s, u) => s + (u.totalRevenue || 0), 0))}
-                </p>
-              </div>
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-1.5 text-amber-500 font-medium">
-                  <Wallet className="w-4 h-4" /> Виплачено ЗП
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-1.5 text-amber-500 font-medium">
+                    <Wallet className="w-4 h-4" /> Виплачено ЗП
+                  </div>
+                  <p className="text-2xl font-bold">
+                    {formatUAH(allUsersRegistry.reduce((s, u) => s + (u.totalEarned || 0), 0))}
+                  </p>
                 </div>
-                <p className="text-2xl font-bold">
-                  {formatUAH(allUsersRegistry.reduce((s, u) => s + (u.totalEarned || 0), 0))}
-                </p>
-              </div>
-              <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
-                <div className="flex items-center gap-2 text-xs mb-1.5 text-red-400 font-medium">
-                  <Ban className="w-4 h-4" /> Заблоковано
+                <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
+                  <div className="flex items-center gap-2 text-xs mb-1.5 text-red-400 font-medium">
+                    <Ban className="w-4 h-4" /> Заблоковано
+                  </div>
+                  <p className="text-2xl font-bold">
+                    {allUsersRegistry.filter((u) => u.blocked).length}
+                  </p>
                 </div>
-                <p className="text-2xl font-bold">
-                  {allUsersRegistry.filter((u) => u.blocked).length}
-                </p>
               </div>
-            </div>
 
-            <div className={`rounded-3xl border overflow-hidden ${themeClasses.card}`}>
-              <div className="p-4 sm:p-5 border-b border-inherit">
-                <h3 className="font-bold">Зареєстровані баристи</h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className={themeClasses.cardMuted}>
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Бариста</th>
-                      <th className="px-4 py-3 font-medium">Ставка</th>
-                      <th className="px-4 py-3 font-medium">Змін</th>
-                      <th className="px-4 py-3 font-medium">Каса</th>
-                      <th className="px-4 py-3 font-medium">Зароблено</th>
-                      <th className="px-4 py-3 font-medium text-right">Статус / Дія</th>
-                    </tr>
-                  </thead>
-                  <tbody className={`divide-y ${isDark ? 'divide-[#2e2119]' : 'divide-[#ebe0d5]'}`}>
-                    {allUsersRegistry.length === 0 ? (
+              <div className={`rounded-3xl border overflow-hidden ${themeClasses.card}`}>
+                <div className="p-4 sm:p-5 border-b border-inherit">
+                  <h3 className="font-bold">Зареєстровані баристи</h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className={themeClasses.cardMuted}>
                       <tr>
-                        <td colSpan="6" className={`px-4 py-8 text-center ${themeClasses.textMuted}`}>
-                          Ще немає синхронізованих акаунтів.
-                        </td>
+                        <th className="px-4 py-3 font-medium">Бариста</th>
+                        <th className="px-4 py-3 font-medium">Ставка</th>
+                        <th className="px-4 py-3 font-medium">Змін</th>
+                        <th className="px-4 py-3 font-medium">Каса</th>
+                        <th className="px-4 py-3 font-medium">Зароблено</th>
+                        <th className="px-4 py-3 font-medium text-right">Статус / Дія</th>
                       </tr>
-                    ) : (
-                      allUsersRegistry.map((u) => (
-                        <tr key={u.uid} className="hover:bg-[#c07a45]/5 transition">
-                          <td className="px-4 py-3">
-                            <div className="font-bold">{u.userName || 'Без імені'}</div>
-                            <div className={`text-xs ${themeClasses.textMuted}`}>
-                              {u.email} {u.phone ? `• ${u.phone}` : ''}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">{formatUAH(u.baseRate)}</td>
-                          <td className="px-4 py-3">{u.workedShifts || 0}</td>
-                          <td className="px-4 py-3">{formatUAH(u.totalRevenue)}</td>
-                          <td className="px-4 py-3 font-bold text-[#c9874e]">
-                            {formatUAH(u.totalEarned)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              onClick={() => toggleBlockUser(u.uid, u.blocked)}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                                u.blocked
-                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500 hover:bg-emerald-500/20'
-                                  : 'bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/20'
-                              }`}
-                            >
-                              {u.blocked ? (
-                                <>
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Розблокувати
-                                </>
-                              ) : (
-                                <>
-                                  <Ban className="w-3.5 h-3.5" /> Заблокувати
-                                </>
-                              )}
-                            </button>
+                    </thead>
+                    <tbody className={`divide-y ${isDark ? 'divide-[#2e2119]' : 'divide-[#ebe0d5]'}`}>
+                      {allUsersRegistry.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className={`px-4 py-8 text-center ${themeClasses.textMuted}`}>
+                            Ще немає синхронізованих акаунтів.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        allUsersRegistry.map((u) => (
+                          <tr key={u.uid} className="hover:bg-[#c07a45]/5 transition">
+                            <td className="px-4 py-3">
+                              <div className="font-bold">{u.userName || 'Без імені'}</div>
+                              <div className={`text-xs ${themeClasses.textMuted}`}>
+                                {u.email} {u.phone ? `• ${u.phone}` : ''}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">{formatUAH(u.baseRate)}</td>
+                            <td className="px-4 py-3">{u.workedShifts || 0}</td>
+                            <td className="px-4 py-3">{formatUAH(u.totalRevenue)}</td>
+                            <td className="px-4 py-3 font-bold text-[#c9874e]">
+                              {formatUAH(u.totalEarned)}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={() => toggleBlockUser(u.uid, u.blocked)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                                  u.blocked
+                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500 hover:bg-emerald-500/20'
+                                    : 'bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/20'
+                                }`}
+                              >
+                                {u.blocked ? (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Розблокувати
+                                  </>
+                                ) : (
+                                  <>
+                                    <Ban className="w-3.5 h-3.5" /> Заблокувати
+                                  </>
+                                )}
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
         </main>
       </div>
 
+      {/* Модальне вікно входу в Адмін-панель */}
       {showAdminLoginModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
@@ -1814,6 +1768,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Модальне вікно інструкції PWA */}
       {showPwaModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
@@ -1854,6 +1809,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Модальне вікно редагування дня / каси */}
       {selectedDayKey && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl ${themeClasses.card}`}>
@@ -1976,11 +1932,14 @@ export default function App() {
         </div>
       )}
 
+      {/* Модальне вікно автозаповнення графіку */}
       {showAutoFillModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-bold">Графік 2 через 2</h3>
+              <h3 className="text-lg font-bold">
+                Налаштування графіка ({settings.scheduleWorkDays ?? 2}/{settings.scheduleOffDays ?? 2})
+              </h3>
               <button
                 onClick={() => setShowAutoFillModal(false)}
                 className="p-1.5 rounded-lg hover:bg-amber-500/10"
@@ -1988,9 +1947,68 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className={`text-sm mb-4 ${themeClasses.textMuted}`}>
-              Обери перший робочий день із пари. Увесь календар автоматично заповниться за шаблоном 2 робочих / 2 вихідних.
+            <p className={`text-sm mb-3 ${themeClasses.textMuted}`}>
+              Обери схему роботи або задай свою, і вкажи перший робочий день циклу.
             </p>
+            <div className="grid grid-cols-4 gap-2 mb-3">
+              {[
+                { w: 2, o: 2, label: '2/2' },
+                { w: 3, o: 3, label: '3/3' },
+                { w: 4, o: 2, label: '4/2' },
+                { w: 5, o: 2, label: '5/2' },
+              ].map((preset) => {
+                const active =
+                  (settings.scheduleWorkDays ?? 2) === preset.w &&
+                  (settings.scheduleOffDays ?? 2) === preset.o;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      setSettings({
+                        ...settings,
+                        scheduleWorkDays: preset.w,
+                        scheduleOffDays: preset.o,
+                      })
+                    }
+                    className={`py-2 rounded-xl border text-xs font-bold transition ${
+                      active ? 'bg-[#c07a45] text-white border-[#c07a45]' : themeClasses.cardMuted
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 mb-3">
+              <div>
+                <label className="block text-[11px] font-medium mb-1">Робочих днів</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="14"
+                  value={settings.scheduleWorkDays ?? 2}
+                  onChange={(e) =>
+                    setSettings({ ...settings, scheduleWorkDays: Number(e.target.value) || 1 })
+                  }
+                  className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium mb-1">Вихідних днів</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="14"
+                  value={settings.scheduleOffDays ?? 2}
+                  onChange={(e) =>
+                    setSettings({ ...settings, scheduleOffDays: Number(e.target.value) || 1 })
+                  }
+                  className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                />
+              </div>
+            </div>
+            <label className="block text-[11px] font-medium mb-1">Перший робочий день циклу</label>
             <input
               type="date"
               value={settings.anchorDate}
@@ -2001,7 +2019,7 @@ export default function App() {
               onClick={async () => {
                 await saveSettings(settings);
                 setShowAutoFillModal(false);
-                showToast('Графік 2/2 оновлено! 📅');
+                showToast(`Графік ${settings.scheduleWorkDays ?? 2}/${settings.scheduleOffDays ?? 2} оновлено! 📅`);
               }}
               className={`w-full py-3 rounded-xl font-semibold shadow-lg ${themeClasses.accentBg}`}
             >
