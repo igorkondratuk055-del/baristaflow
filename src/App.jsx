@@ -64,12 +64,13 @@ const firebaseConfig =
   typeof __firebase_config !== 'undefined'
     ? JSON.parse(__firebase_config)
     : {
-        apiKey: 'AIzaSyD-ВАШ_КЛЮЧ',
+        apiKey: 'AIzaSyDN9A82W924F4eHSEqojdITysdpQfJlxHQ',
         authDomain: 'baristaflow-9183f.firebaseapp.com',
         projectId: 'baristaflow-9183f',
         storageBucket: 'baristaflow-9183f.firebasestorage.app',
-        messagingSenderId: '1234567890',
-        appId: '1:1234567890:web:abcdef',
+        messagingSenderId: '828704929286',
+        appId: '1:828704929286:web:31d465ec10397c6cef7587',
+        measurementId: 'G-0J91VB9EKM',
       };
 const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
