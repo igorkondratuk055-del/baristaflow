@@ -454,6 +454,18 @@ export default function App() {
         msg = 'Невірний email або пароль';
       }
       if (err.code === 'auth/weak-password') msg = 'Пароль занадто слабкий (мінімум 6 символів)';
+      if (err.code === 'auth/api-key-not-valid' || err.code === 'auth/invalid-api-key') {
+        msg = 'Невірний API-ключ Firebase! Встав реальний apiKey у firebaseConfig.';
+      }
+      if (err.code === 'auth/operation-not-allowed') {
+        msg = 'У Firebase Console увімкни вхід через Email/Password.';
+      }
+      if (err.code === 'auth/network-request-failed') {
+        msg = 'Немає зʼєднання з інтернетом або сервером Firebase.';
+      }
+      if (msg === 'Помилка авторизації. Перевір дані.' && err.code) {
+        msg = `Помилка авторизації (${err.code})`;
+      }
       showToast(msg, 'error');
     } finally {
       setAuthLoading(false);
