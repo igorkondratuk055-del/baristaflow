@@ -1395,7 +1395,9 @@ export default function App() {
                   </div>
                   <p className="text-2xl font-bold">{formatUAH(statsData.totalEarned)}</p>
                   <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                    {statsPeriod === 'month' ? 'За місяць на сьогодні • ' : ''}Середнє: {formatUAH(statsData.avgPerShift)}
+                    {statsPeriod === 'month'
+                      ? `За всі ${statsData.workedShifts} змін (Ставка + % + Чайові)`
+                      : `Разом за ${statsData.workedShifts} змін (Ставка + % + Чайові)`}
                   </p>
                 </div>
 
