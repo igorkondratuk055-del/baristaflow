@@ -82,7 +82,7 @@ const appId = typeof __app_id !== 'undefined' ? __app_id : 'barista-flow-app';
 const ADMIN_SECRET_CODE = 'BF#Admin2026!';
 
 // Посилання на Monobank Банку (вставте своє)
-const DONATE_URL = 'https://send.monobank.ua/jar/TVOYA_BANKA';
+const DONATE_URL = 'https://send.monobank.ua/jar/7uXT3vwLLv';
 
 // Номінали для калькулятора розмінної каси (Z-звіт)
 const DENOMINATIONS = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
