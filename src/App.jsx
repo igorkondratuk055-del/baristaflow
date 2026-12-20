@@ -206,7 +206,7 @@ function isWorkDayByPattern(date, anchorDateStr, workDays = 2, offDays = 2) {
 
 // --- Експоненційний відступ для запитів до Gemini API ---
 async function callGeminiAPI(systemPrompt, contents, retries = 3) {
-  const apiKey = '';
+  const apiKey = 'AQ.Ab8RN6JD4qhlVO9vgKs5wyuAlgYVlap4ZYhjjalRAWvakFCcmQ';
   const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
 
   for (let i = 0; i < retries; i++) {
