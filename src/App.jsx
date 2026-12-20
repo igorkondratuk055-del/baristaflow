@@ -137,6 +137,23 @@ function calculateBonus(revenue, settings) {
     const p = Number(settings.singlePercent) || 0;
     return { percent: p, bonus: (rev * p) / 100 };
   }
+  if (settings.bonusMode === 'ladder') {
+    const tiers = Array.isArray(settings.bonusTiers) && settings.bonusTiers.length > 0
+      ? settings.bonusTiers
+      : [
+          { from: 0, percent: 0 },
+          { from: 30000, percent: 0.5 },
+          { from: 40000, percent: 1 },
+        ];
+    const sorted = [...tiers].sort((a, b) => (Number(a.from) || 0) - (Number(b.from) || 0));
+    let matchedPercent = 0;
+    for (const tier of sorted) {
+      if (rev >= (Number(tier.from) || 0)) {
+        matchedPercent = Number(tier.percent) || 0;
+      }
+    }
+    return { percent: matchedPercent, bonus: (rev * matchedPercent) / 100 };
+  }
   const threshold = Number(settings.tierThreshold) || 0;
   if (settings.bonusMode === 'overThreshold') {
     if (rev <= threshold) return { percent: 0, bonus: 0 };
@@ -239,7 +256,12 @@ const DEFAULT_SETTINGS = {
   email: '',
   coffeeShopName: "Улюблена Кав'ярня",
   baseRate: 1330,
-  bonusMode: 'tiered', // 'none' | 'single' | 'tiered'
+  bonusMode: 'ladder', // 'none' | 'single' | 'tiered' | 'overThreshold' | 'ladder'
+  bonusTiers: [
+    { from: 0, percent: 0 },
+    { from: 30000, percent: 0.5 },
+    { from: 40000, percent: 1 },
+  ],
   singlePercent: 1,
   tierThreshold: 30000,
   tierLowPercent: 0,
@@ -794,7 +816,7 @@ export default function App() {
         ...prev,
         {
           role: 'model',
-          text: 'Зараз не вдалося звернутися до АІ. Спробуй ще раз через мить ☕',
+          text: `Не вдалося звернутися до АІ (${err?.message || 'помилка мережі'}). Перевір API-ключ у callGeminiAPI ☕`,
         },
       ]);
     } finally {
@@ -1610,8 +1632,20 @@ export default function App() {
 
                 <div className="pt-2">
                   <label className="block text-sm font-medium mb-2">Режим бонусу від каси</label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     <button
+                      type="button"
+                      onClick={() => setSettings({ ...settings, bonusMode: 'ladder' })}
+                      className={`py-2.5 px-2 rounded-xl border text-xs font-semibold transition ${
+                        settings.bonusMode === 'ladder'
+                          ? 'bg-amber-600/20 border-amber-500 text-amber-500'
+                          : themeClasses.cardMuted
+                      }`}
+                    >
+                      Шкала (драбинка)
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setSettings({ ...settings, bonusMode: 'none' })}
                       className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
                         settings.bonusMode === 'none'
@@ -1622,6 +1656,18 @@ export default function App() {
                       Без % (тільки ставка)
                     </button>
                     <button
+                      type="button"
+                      onClick={() => setSettings({ ...settings, bonusMode: 'single' })}
+                      className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
+                        settings.bonusMode === 'single'
+                          ? 'bg-amber-600/20 border-amber-500 text-amber-500'
+                          : themeClasses.cardMuted
+                      }`}
+                    >
+                      Фіксований %
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setSettings({ ...settings, bonusMode: 'tiered' })}
                       className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
                         settings.bonusMode === 'tiered'
@@ -1632,6 +1678,7 @@ export default function App() {
                       Два рівні (0% / 0.5%)
                     </button>
                     <button
+                      type="button"
                       onClick={() => setSettings({ ...settings, bonusMode: 'overThreshold' })}
                       className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
                         settings.bonusMode === 'overThreshold'
@@ -1641,22 +1688,120 @@ export default function App() {
                     >
                       % понад поріг
                     </button>
-                    <button
-                      onClick={() => setSettings({ ...settings, bonusMode: 'single' })}
-                      className={`py-2.5 px-2 rounded-xl border text-xs font-medium transition ${
-                        settings.bonusMode === 'single'
-                          ? 'bg-amber-600/20 border-amber-500 text-amber-500'
-                          : themeClasses.cardMuted
-                      }`}
-                    >
-                      Фіксований %
-                    </button>
                   </div>
                 </div>
 
-                {settings.bonusMode === 'none' ? (
-                  <p className={`text-xs p-3 rounded-xl border ${themeClasses.cardMuted} ${themeClasses.textMuted}`}>
-                    Зараз рахується тільки базова ставка + чайові (без відсотка від каси).
+                {settings.bonusMode === 'ladder' ? (
+                  <div className={`p-3.5 rounded-2xl border space-y-2.5 ${themeClasses.cardMuted}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Рівні відсотка від каси:</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const current = Array.isArray(settings.bonusTiers) && settings.bonusTiers.length > 0
+                            ? settings.bonusTiers
+                            : [
+                                { from: 0, percent: 0 },
+                                { from: 30000, percent: 0.5 },
+                                { from: 40000, percent: 1 },
+                              ];
+                          const lastFrom = Number(current[current.length - 1]?.from) || 0;
+                          setSettings({
+                            ...settings,
+                            bonusTiers: [...current, { from: lastFrom + 10000, percent: 1.5 }],
+                          });
+                        }}
+                        className="text-xs px-2.5 py-1 rounded-lg bg-[#c07a45] text-white font-semibold hover:opacity-90"
+                      >
+                        + Додати рівень
+                      </button>
+                    </div>
+
+                    {(Array.isArray(settings.bonusTiers) && settings.bonusTiers.length > 0
+                      ? settings.bonusTiers
+                      : [
+                          { from: 0, percent: 0 },
+                          { from: 30000, percent: 0.5 },
+                          { from: 40000, percent: 1 },
+                        ]
+                    ).map((tier, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-5">
+                          <label className="block text-[10px] opacity-70 mb-0.5">Від каси (₴)</label>
+                          <input
+                            type="number"
+                            value={tier.from}
+                            onChange={(e) => {
+                              const list = [
+                                ...(Array.isArray(settings.bonusTiers) && settings.bonusTiers.length > 0
+                                  ? settings.bonusTiers
+                                  : [
+                                      { from: 0, percent: 0 },
+                                      { from: 30000, percent: 0.5 },
+                                      { from: 40000, percent: 1 },
+                                    ]),
+                              ];
+                              list[idx] = { ...list[idx], from: Number(e.target.value) };
+                              setSettings({ ...settings, bonusTiers: list });
+                            }}
+                            className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                          />
+                        </div>
+                        <div className="col-span-5">
+                          <label className="block text-[10px] opacity-70 mb-0.5">Бонус (%)</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={tier.percent}
+                            onChange={(e) => {
+                              const list = [
+                                ...(Array.isArray(settings.bonusTiers) && settings.bonusTiers.length > 0
+                                  ? settings.bonusTiers
+                                  : [
+                                      { from: 0, percent: 0 },
+                                      { from: 30000, percent: 0.5 },
+                                      { from: 40000, percent: 1 },
+                                    ]),
+                              ];
+                              list[idx] = { ...list[idx], percent: Number(e.target.value) };
+                              setSettings({ ...settings, bonusTiers: list });
+                            }}
+                            className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                          />
+                        </div>
+                        <div className="col-span-2 pt-4 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const list = [
+                                ...(Array.isArray(settings.bonusTiers) && settings.bonusTiers.length > 0
+                                  ? settings.bonusTiers
+                                  : [
+                                      { from: 0, percent: 0 },
+                                      { from: 30000, percent: 0.5 },
+                                      { from: 40000, percent: 1 },
+                                    ]),
+                              ].filter((_, i) => i !== idx);
+                              setSettings({ ...settings, bonusTiers: list });
+                            }}
+                            className="p-2 rounded-xl border border-red-500/30 text-red-400 hover:bg-red-500/10"
+                            title="Видалити рівень"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    <div className={`text-[11px] pt-2 border-t ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'} ${themeClasses.textMuted}`}>
+                      Приклад: каса <b>25 000 ₴</b> → {calculateBonus(25000, settings).percent}% ({formatUAH(calculateBonus(25000, settings).bonus)}),{' '}
+                      <b>35 000 ₴</b> → {calculateBonus(35000, settings).percent}% ({formatUAH(calculateBonus(35000, settings).bonus)}),{' '}
+                      <b>45 000 ₴</b> → {calculateBonus(45000, settings).percent}% ({formatUAH(calculateBonus(45000, settings).bonus)}).
+                    </div>
+                  </div>
+                ) : settings.bonusMode === 'none' ? (
+                  <p className={`text-xs ${themeClasses.textMuted}`}>
+                    У цьому режимі рахується лише базова ставка + чайові (без відсотка від каси).
                   </p>
                 ) : settings.bonusMode === 'single' ? (
                   <div>
@@ -1668,28 +1813,6 @@ export default function App() {
                       onChange={(e) => setSettings({ ...settings, singlePercent: Number(e.target.value) })}
                       className={`w-full rounded-xl border px-3.5 py-2.5 outline-none ${themeClasses.input}`}
                     />
-                  </div>
-                ) : settings.bonusMode === 'overThreshold' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium mb-1">Поріг каси (грн)</label>
-                      <input
-                        type="number"
-                        value={settings.tierThreshold}
-                        onChange={(e) => setSettings({ ...settings, tierThreshold: Number(e.target.value) })}
-                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1">% від суми понад поріг</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={settings.tierHighPercent}
-                        onChange={(e) => setSettings({ ...settings, tierHighPercent: Number(e.target.value) })}
-                        className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
-                      />
-                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1734,6 +1857,34 @@ export default function App() {
                 >
                   Зберегти налаштування
                 </button>
+
+                <div className={`pt-4 border-t flex flex-wrap gap-2 justify-between ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
+                  <button
+                    onClick={() => setShowPwaModal(true)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${themeClasses.cardMuted}`}
+                  >
+                    <Smartphone className="w-4 h-4 text-[#c9874e]" />
+                    Як встановити на телефон
+                  </button>
+                  <button
+                    onClick={() => (isAdmin ? setActiveTab('admin') : setShowAdminLoginModal(true))}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${
+                      isAdmin
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
+                        : themeClasses.cardMuted
+                    }`}
+                  >
+                    <Shield className="w-4 h-4" />
+                    {isAdmin ? 'Відкрити Адмін-панель' : 'Адмін-вхід'}
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm font-medium hover:bg-red-500/20 transition"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Вийти з акаунту
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1742,14 +1893,20 @@ export default function App() {
           {activeTab === 'admin' && isAdmin && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-xl font-bold flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-[#c9874e]" />
-                  Адмін-панель керування
-                </h2>
+                <div>
+                  <h2 className="text-xl font-bold flex items-center gap-2">
+                    <Shield className="w-5 h-5 text-[#c9874e]" />
+                    Адмін-панель керування
+                  </h2>
+                  <p className={`text-xs mt-0.5 ${themeClasses.textMuted}`}>
+                    Загальна статистика по всіх баристах та керування доступом
+                  </p>
+                </div>
                 <button
                   onClick={() => {
                     setIsAdmin(false);
                     setActiveTab('calendar');
+                    showToast('Ви вийшли з режиму адміна');
                   }}
                   className={`px-3.5 py-2 rounded-xl border text-xs font-medium ${themeClasses.cardMuted}`}
                 >
