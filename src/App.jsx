@@ -1229,8 +1229,8 @@ export default function App() {
                         <div className="w-full">
                           {dayInfo.hasRevenue ? (
                             <>
-                              <div className="text-[10px] sm:text-xs font-bold text-emerald-500 truncate">
-                                {Math.round(dayInfo.total)} ₴
+                              <div className="text-[9px] sm:text-xs font-bold text-emerald-500 leading-tight whitespace-nowrap">
+                                {Math.round(dayInfo.total)}<span className="hidden sm:inline"> ₴</span>
                               </div>
                               <div className={`hidden sm:block text-[10px] truncate ${themeClasses.textMuted}`}>
                                 Каса: {Math.round(dayInfo.revenue)}
@@ -2042,6 +2042,34 @@ export default function App() {
       </div>
 
       {/* Нижній бар для мобільних */}
+      <nav
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-lg px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${
+          isDark ? 'bg-[#181614]/95 border-[#2c2723]' : 'bg-white/95 border-[#e8dfd5]'
+        }`}
+      >
+        <div className="flex items-center justify-around gap-0.5">
+          {[
+            { id: 'calendar', label: 'Графік', icon: CalendarIcon },
+            { id: 'stats', label: 'Стат', icon: BarChart3 },
+            { id: 'zreport', label: 'Каса', icon: Calculator },
+            { id: 'ai', label: 'АІ', icon: Sparkles },
+            { id: 'settings', label: 'Меню', icon: Settings },
+            ...(isAdmin ? [{ id: 'admin', label: 'Адмін', icon: Shield }] : []),
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-medium transition ${
+                activeTab === tab.id ? 'text-[#c9874e] bg-[#c07a45]/10' : themeClasses.textMuted
+              }`}
+            >
+              <tab.icon className="w-4 h-4" />
+              <span className="truncate">{tab.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
       {/* Модальне вікно детальної картки користувача (Адмін) */}
       {selectedAdminUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
