@@ -47,6 +47,10 @@ import {
   Ban,
   CheckCircle2,
   KeyRound,
+  Calculator,
+  Copy,
+  Trash2,
+  Heart,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -76,6 +80,12 @@ const appId = typeof __app_id !== 'undefined' ? __app_id : 'barista-flow-app';
 
 // Секретний код для входу в адмін-панель (змініть на свій за бажанням)
 const ADMIN_SECRET_CODE = 'BF#Admin2026!';
+
+// Посилання на Monobank Банку (вставте своє)
+const DONATE_URL = 'https://send.monobank.ua/jar/TVOYA_BANKA';
+
+// Номінали для калькулятора розмінної каси (Z-звіт)
+const DENOMINATIONS = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
 
 // --- Допоміжні функції для дат ---
 const UA_MONTHS = [
@@ -160,7 +170,7 @@ function isWorkDayByPattern(date, anchorDateStr) {
 
 // --- Експоненційний відступ для запитів до Gemini API ---
 async function callGeminiAPI(systemPrompt, contents, retries = 3) {
-  const apiKey = '';
+  const apiKey = 'AQ.Ab8RN6JVommqWFWQD8Ib9T_KI72DKGOmlGy_lWPVlEa7Y11FTA';
   const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
 
   for (let i = 0; i < retries; i++) {
@@ -193,7 +203,7 @@ const DEFAULT_SETTINGS = {
   email: '',
   coffeeShopName: "Улюблена Кав'ярня",
   baseRate: 1330,
-  bonusMode: 'ladder', // 'ladder' | 'tiered' | 'overThreshold' | 'single' | 'none'
+  bonusMode: 'ladder',
   bonusTiers: [
     { min: 0, percent: 0 },
     { min: 30000, percent: 0.5 },
@@ -204,8 +214,8 @@ const DEFAULT_SETTINGS = {
   tierLowPercent: 0,
   tierHighPercent: 0.5,
   workStartDate: toDateKey(new Date()),
-  anchorDate: toDateKey(new Date()), // Перший з двох робочих днів циклу 2/2
-  theme: 'dark', // 'dark' (еспресо-графіт) | 'light' (крем-лате)
+  anchorDate: toDateKey(new Date()),
+  theme: 'dark',
 };
 
 export default function App() {
@@ -218,16 +228,24 @@ export default function App() {
   const [loadingData, setLoadingData] = useState(true);
 
   // Стан UI
-  const [activeTab, setActiveTab] = useState('calendar'); // 'calendar' | 'stats' | 'ai' | 'settings' | 'admin'
+  const [activeTab, setActiveTab] = useState('calendar'); // 'calendar' | 'stats' | 'zreport' | 'ai' | 'settings' | 'admin'
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [selectedDayKey, setSelectedDayKey] = useState(null);
-  const [statsPeriod, setStatsPeriod] = useState('month'); // 'month' | 'halfYear' | 'year'
+  const [statsPeriod, setStatsPeriod] = useState('month');
   const [showAutoFillModal, setShowAutoFillModal] = useState(false);
   const [showPwaModal, setShowPwaModal] = useState(false);
   const [toast, setToast] = useState(null);
+
+  // Стан калькулятора розмінної каси (Z-звіт)
+  const [zCounts, setZCounts] = useState(() =>
+    DENOMINATIONS.reduce((acc, d) => ({ ...acc, [d]: '' }), {})
+  );
+  const [zFloat, setZFloat] = useState('');
+  const [zTerminal, setZTerminal] = useState('');
+  const [zExpected, setZExpected] = useState('');
 
   // Стан Адмін-панелі
   const [isAdmin, setIsAdmin] = useState(false);
@@ -235,13 +253,13 @@ export default function App() {
   const [adminCodeInput, setAdminCodeInput] = useState('');
   const [allUsersRegistry, setAllUsersRegistry] = useState([]);
   const [adminSearch, setAdminSearch] = useState('');
-  const [adminFilter, setAdminFilter] = useState('all'); // 'all' | 'active' | 'blocked'
-  const [adminSort, setAdminSort] = useState('earned'); // 'earned' | 'revenue' | 'shifts' | 'name'
+  const [adminFilter, setAdminFilter] = useState('all');
+  const [adminSort, setAdminSort] = useState('earned');
   const [selectedAdminUser, setSelectedAdminUser] = useState(null);
   const [isBlocked, setIsBlocked] = useState(false);
 
-  // Стан авторизації (Вхід / Реєстрація)
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  // Стан авторизації
+  const [authMode, setAuthMode] = useState('login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -326,7 +344,6 @@ export default function App() {
       (err) => console.error('Shifts snapshot error:', err)
     );
 
-    // Перевірка статусу блокування поточного користувача
     const myRegistryRef = doc(db, 'artifacts', appId, 'public', 'data', 'users', user.uid);
     const unsubMyRegistry = onSnapshot(
       myRegistryRef,
@@ -379,23 +396,13 @@ export default function App() {
       showToast('Пароль має містити щонайменше 6 символів', 'error');
       return;
     }
-
-    if (authMode === 'register') {
-      if (!onboardingName.trim()) {
-        showToast("Вкажи своє ім'я", 'error');
-        return;
-      }
-      if (onboardingPhone.trim() && onboardingPhone.replace(/\D/g, '').length < 9) {
-        showToast('Перевір формат номера телефону', 'error');
-        return;
-      }
+    if (authMode === 'register' && !onboardingName.trim()) {
+      showToast("Вкажи своє ім'я", 'error');
+      return;
     }
 
     setAuthLoading(true);
     try {
-      if (!auth) {
-        throw new Error('Firebase Auth не підключено');
-      }
       if (authMode === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword);
         const newProfile = {
@@ -407,10 +414,8 @@ export default function App() {
           baseRate: Number(onboardingRate) || 1330,
           anchorDate: onboardingAnchor || toDateKey(new Date()),
         };
-        if (db) {
-          const ref = doc(db, 'artifacts', appId, 'users', cred.user.uid, 'profile', 'settings');
-          await setDoc(ref, newProfile, { merge: true });
-        }
+        const ref = doc(db, 'artifacts', appId, 'users', cred.user.uid, 'profile', 'settings');
+        await setDoc(ref, newProfile, { merge: true });
         setSettings(newProfile);
         showToast(`Акаунт створено! Вітаємо, ${newProfile.userName} ☕`);
       } else {
@@ -431,7 +436,6 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (!auth) return;
     try {
       await signOut(auth);
       setSettings(DEFAULT_SETTINGS);
@@ -439,20 +443,18 @@ export default function App() {
       setAuthEmail('');
       setAuthPassword('');
       showToast('Ви вийшли з акаунту');
-    } catch (err) {
+    } catch {
       showToast('Помилка при виході', 'error');
     }
   };
 
-  // --- Функції збереження в хмару ---
   const saveSettings = async (newSettings) => {
     setSettings(newSettings);
     if (!user || !db) return;
     try {
       const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'settings');
       await setDoc(ref, newSettings, { merge: true });
-    } catch (err) {
-      console.error('Save settings error:', err);
+    } catch {
       showToast('Помилка збереження налаштувань', 'error');
     }
   };
@@ -463,13 +465,12 @@ export default function App() {
     try {
       const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'shifts', dateKey);
       await setDoc(ref, shiftData);
-    } catch (err) {
-      console.error('Save shift error:', err);
+    } catch {
       showToast('Помилка збереження зміни', 'error');
     }
   };
 
-  // --- Логіка визначення статусу дня ---
+  // --- Логіка визначення статусу дня (чайові окремо від ЗП) ---
   const getDayInfo = (date, isCurrentMonth = true) => {
     const key = toDateKey(date);
     const shift = shifts[key] || null;
@@ -483,7 +484,7 @@ export default function App() {
         ? Number(shift.customRate)
         : Number(settings.baseRate) || 0;
     const { percent, bonus } = isWorking ? calculateBonus(revenue, settings) : { percent: 0, bonus: 0 };
-    const total = isWorking ? rate + bonus + tips : 0;
+    const total = isWorking ? rate + bonus : 0; // Чайові НЕ входять в ЗП
     return {
       key,
       date,
@@ -507,7 +508,7 @@ export default function App() {
     const month = currentMonth.getMonth();
     const firstDay = new Date(year, month, 1);
     const lastDay = new Date(year, month + 1, 0);
-    const startWeekday = (firstDay.getDay() + 6) % 7; // 0 = Пн
+    const startWeekday = (firstDay.getDay() + 6) % 7;
     const days = [];
 
     for (let i = startWeekday - 1; i >= 0; i--) {
@@ -526,7 +527,7 @@ export default function App() {
     return days;
   }, [currentMonth, shifts, settings]);
 
-  // --- Підрахунок статистики ---
+  // --- Підрахунок статистики (чайові окремо від ЗП) ---
   const statsData = useMemo(() => {
     const now = new Date();
     let startDate;
@@ -564,7 +565,7 @@ export default function App() {
         totalBonus += info.bonus;
         totalRevenue += info.revenue;
         totalTips += info.tips;
-        totalEarned += info.total;
+        totalEarned += info.rate + info.bonus; // Тільки Ставка + %
         detailedList.push(info);
 
         const mKey = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
@@ -615,7 +616,40 @@ export default function App() {
     };
   }, [statsPeriod, currentMonth, shifts, settings]);
 
-  // --- Синхронізація зведеної статистики в реєстр для Адмін-панелі ---
+  // --- Підрахунки Z-звіту ---
+  const zCashTotal = useMemo(
+    () => DENOMINATIONS.reduce((sum, d) => sum + d * (Number(zCounts[d]) || 0), 0),
+    [zCounts]
+  );
+  const zCashRevenue = zCashTotal - (Number(zFloat) || 0);
+  const zGrandTotal = zCashRevenue + (Number(zTerminal) || 0);
+  const zDiff = zExpected !== '' ? zGrandTotal - (Number(zExpected) || 0) : null;
+
+  const handleCopyZReport = () => {
+    const todayStr = toDateKey(new Date());
+    const lines = [
+      `📊 Z-звіт (${settings.coffeeShopName}) — ${todayStr}`,
+      `Готівка в касі: ${formatUAH(zCashTotal)}`,
+      `Ранковий розмін: ${formatUAH(Number(zFloat) || 0)}`,
+      `Виручка готівкою: ${formatUAH(zCashRevenue)}`,
+      `Термінал (картка): ${formatUAH(Number(zTerminal) || 0)}`,
+      `Разом каса: ${formatUAH(zGrandTotal)}`,
+    ];
+    if (zDiff !== null) {
+      lines.push(
+        zDiff === 0
+          ? 'Звірка: Сходиться ✅'
+          : zDiff > 0
+          ? `Звірка: Надлишок +${formatUAH(zDiff)} ⚠️`
+          : `Звірка: Нестача ${formatUAH(zDiff)} ❌`
+      );
+    }
+    navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+      showToast('Z-звіт скопійовано для Telegram!');
+    });
+  };
+
+  // --- Синхронізація реєстру для Адмін-панелі ---
   useEffect(() => {
     if (!user || !db || !settings.userName) return;
     const syncRegistry = async () => {
@@ -645,7 +679,6 @@ export default function App() {
     syncRegistry();
   }, [user, settings, statsData.workedShifts, statsData.totalEarned, statsData.totalRevenue, statsData.totalTips]);
 
-  // --- Вхід в Адмін-панель ---
   const handleAdminLogin = (e) => {
     e.preventDefault();
     if (adminCodeInput.trim() === ADMIN_SECRET_CODE) {
@@ -659,7 +692,6 @@ export default function App() {
     }
   };
 
-  // --- Блокування / розблокування акаунту ---
   const toggleBlockUser = async (targetUid, currentBlocked) => {
     if (!db) return;
     try {
@@ -669,12 +701,11 @@ export default function App() {
         setSelectedAdminUser((prev) => (prev ? { ...prev, blocked: !currentBlocked } : null));
       }
       showToast(!currentBlocked ? 'Акаунт заблоковано' : 'Акаунт розблоковано');
-    } catch (err) {
+    } catch {
       showToast('Не вдалося змінити статус акаунту', 'error');
     }
   };
 
-  // --- Експорт CSV для адміна ---
   const handleExportAdminCSV = () => {
     const headers = ['Імʼя', 'Email', 'Телефон', 'Вік', 'Кавʼярня', 'Ставка', 'Змін', 'Каса', 'Чайові', 'Зароблено', 'Статус'];
     const rows = allUsersRegistry.map((u) => [
@@ -733,7 +764,7 @@ export default function App() {
     showToast('Дані за день збережено ☕');
   };
 
-  // --- Відправка повідомлення до АІ-помічника ---
+  // --- АІ-помічник ---
   const handleSendChat = async (presetText) => {
     const text = (presetText ?? chatInput).trim();
     if (!text || chatLoading) return;
@@ -743,23 +774,9 @@ export default function App() {
     setChatLoading(true);
 
     const today = new Date();
-    const systemPrompt = `Ти — дружній, турботливий та розумний АІ-помічник для баристи на ім'я ${settings.userName || 'подруга'}${settings.age ? ` (${settings.age} р.)` : ''}, яка працює у кав'ярні «${settings.coffeeShopName}» за графіком 2 через 2.
-Відповідай ВИКЛЮЧНО українською мовою, лаконічно, тепло і з точними підрахунками (можеш використовувати доречні емодзі кави ☕, грошей 💰, календаря 📅).
-
-Актуальні дані користувача на ${toDateKey(today)}:
-- Базова ставка за зміну: ${settings.baseRate} грн.
-- Правило бонусу: ${
-      settings.bonusMode === 'single'
-        ? `${settings.singlePercent}% від каси`
-        : `${settings.tierLowPercent}% до ${settings.tierThreshold} грн каси та ${settings.tierHighPercent}% від ${settings.tierThreshold} грн`
-    }.
-- Статистика за обраний період (${statsPeriod}):
-  * Відпрацьовано змін: ${statsData.workedShifts}
-  * Загальна каса: ${Math.round(statsData.totalRevenue)} грн
-  * Ставка разом: ${Math.round(statsData.totalBase)} грн
-  * Бонус від каси: ${Math.round(statsData.totalBonus)} грн
-  * Чайові: ${Math.round(statsData.totalTips)} грн
-  * Всього зароблено: ${Math.round(statsData.totalEarned)} грн.`;
+    const systemPrompt = `Ти — дружній та розумний АІ-помічник для баристи на ім'я ${settings.userName || 'подруга'}, яка працює у кав'ярні «${settings.coffeeShopName}» за графіком 2 через 2.
+Відповідай ВИКЛЮЧНО українською мовою, лаконічно і з точними підрахунками.
+Ставка: ${settings.baseRate} грн. Змін: ${statsData.workedShifts}. Каса: ${Math.round(statsData.totalRevenue)} грн. Бонус: ${Math.round(statsData.totalBonus)} грн. ЗП (без чайових): ${Math.round(statsData.totalEarned)} грн. Чайові (окремо): ${Math.round(statsData.totalTips)} грн.`;
 
     try {
       const contents = newMessages.map((m) => ({
@@ -768,8 +785,7 @@ export default function App() {
       }));
       const reply = await callGeminiAPI(systemPrompt, contents);
       setChatMessages((prev) => [...prev, { role: 'model', text: reply }]);
-    } catch (err) {
-      // Локальний розумний fallback, щоб помічник завжди працював без помилки HTTP 401
+    } catch {
       const q = text.toLowerCase();
       let localReply = '';
       if (q.includes('зароб') || q.includes('зп') || q.includes('зарплат') || q.includes('скільки')) {
@@ -778,33 +794,23 @@ export default function App() {
           `• Відпрацьовано змін: **${statsData.workedShifts}**\n` +
           `• Базова ставка: **${formatUAH(statsData.totalBase)}**\n` +
           `• Бонус від каси (${formatUAH(statsData.totalRevenue)}): **${formatUAH(statsData.totalBonus)}**\n` +
-          `• Чайові: **${formatUAH(statsData.totalTips)}**\n` +
-          `• **Всього зароблено: ${formatUAH(statsData.totalEarned)}** ☕`;
+          `• **Зарплата (Ставка + %): ${formatUAH(statsData.totalEarned)}**\n` +
+          `• Чайові (окремо): **${formatUAH(statsData.totalTips)}** ☕`;
       } else if (q.includes('вихідн') || q.includes('графік')) {
         const nextOff = [];
         const probe = new Date(today);
         for (let i = 0; i < 14 && nextOff.length < 4; i++) {
           const info = getDayInfo(new Date(probe), true);
-          if (!info.isWorking) {
-            nextOff.push(`${probe.getDate()} ${UA_MONTHS_GEN[probe.getMonth()]}`);
-          }
+          if (!info.isWorking) nextOff.push(`${probe.getDate()} ${UA_MONTHS_GEN[probe.getMonth()]}`);
           probe.setDate(probe.getDate() + 1);
         }
         localReply = `Твої найближчі вихідні за графіком 2/2: 📅\n• ${nextOff.join('\n• ')}`;
-      } else if (q.includes('30') || q.includes('40') || q.includes('каси') || q.includes('бонус')) {
-        localReply =
-          `За твоїми поточними правилами бонусу:\n` +
-          `• До **30 000 ₴** — ставка без %\n` +
-          `• Від **30 000 ₴** — **0.5%** (наприклад, з 35 000 ₴ це **175 ₴**)\n` +
-          `• Від **40 000 ₴** — **1%** (наприклад, з 45 000 ₴ це **450 ₴**)\n` +
-          `Зараз твоя загальна каса за період: **${formatUAH(statsData.totalRevenue)}**.`;
       } else {
         localReply =
-          `Я на звʼязку! Ось коротка зводка по твоїх даних:\n` +
+          `Я на звʼязку! Ось коротка зводка:\n` +
           `• Змін: **${statsData.workedShifts}**\n` +
-          `• Каса: **${formatUAH(statsData.totalRevenue)}**\n` +
-          `• Зароблено всього: **${formatUAH(statsData.totalEarned)}**\n\n` +
-          `Запитай мене про **зарплату**, **найближчі вихідні** або **бонус від каси** ☕`;
+          `• ЗП (без чайових): **${formatUAH(statsData.totalEarned)}**\n` +
+          `• Чайові: **${formatUAH(statsData.totalTips)}**`;
       }
       setChatMessages((prev) => [...prev, { role: 'model', text: localReply }]);
     } finally {
@@ -813,14 +819,10 @@ export default function App() {
   };
 
   const isDark = settings.theme !== 'light';
-
-  // --- Кольори теми ---
   const themeClasses = {
     bg: isDark ? 'bg-[#121110] text-[#ede7e1]' : 'bg-[#f8f5f0] text-[#2a221d]',
     sidebar: isDark ? 'bg-[#181614] border-[#2c2723]' : 'bg-[#ffffff] border-[#e8dfd5]',
-    card: isDark
-      ? 'bg-[#1c1a17]/95 border-[#302b26] shadow-sm'
-      : 'bg-white border-[#e8dfd5] shadow-sm',
+    card: isDark ? 'bg-[#1c1a17]/95 border-[#302b26] shadow-sm' : 'bg-white border-[#e8dfd5] shadow-sm',
     cardMuted: isDark ? 'bg-[#161412] border-[#2a2520]' : 'bg-[#f2ece4] border-[#e3d8cb]',
     textMuted: isDark ? 'text-[#a3968a]' : 'text-[#7b6b5e]',
     accentBg: 'bg-gradient-to-r from-[#c07a45] to-[#d99559] text-white',
@@ -829,7 +831,6 @@ export default function App() {
       : 'bg-[#fcfaf7] border-[#d9cec1] text-[#2a221d] placeholder-[#9c8c7e] focus:border-[#b8733b]',
   };
 
-  // --- Екран завантаження ---
   if (loadingData || !authReady) {
     return (
       <div className="min-h-screen bg-[#121110] flex flex-col items-center justify-center text-[#ede7e1] p-4">
@@ -839,7 +840,6 @@ export default function App() {
     );
   }
 
-  // --- Екран входу / реєстрації ---
   if (!settings.userName) {
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 ${themeClasses.bg}`}>
@@ -924,8 +924,6 @@ export default function App() {
                     <label className="block text-xs font-medium mb-1">Вік</label>
                     <input
                       type="number"
-                      min="14"
-                      max="99"
                       value={onboardingAge}
                       onChange={(e) => setOnboardingAge(e.target.value)}
                       placeholder="20"
@@ -955,7 +953,6 @@ export default function App() {
                       type="number"
                       value={onboardingRate}
                       onChange={(e) => setOnboardingRate(e.target.value)}
-                      placeholder="1330"
                       className={`w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none transition ${themeClasses.input}`}
                       required
                     />
@@ -977,20 +974,16 @@ export default function App() {
             <button
               type="submit"
               disabled={authLoading}
-              className={`w-full py-3 rounded-xl font-semibold shadow-lg hover:opacity-95 active:scale-[0.99] transition mt-2 disabled:opacity-60 ${themeClasses.accentBg}`}
+              className={`w-full py-3 rounded-xl font-semibold shadow-lg transition mt-2 disabled:opacity-60 ${themeClasses.accentBg}`}
             >
-              {authLoading
-                ? 'Зачекайте...'
-                : authMode === 'register'
-                ? 'Створити акаунт ☕'
-                : 'Увійти в BaristaFlow'}
+              {authLoading ? 'Зачекайте...' : authMode === 'register' ? 'Створити акаунт ☕' : 'Увійти в BaristaFlow'}
             </button>
           </form>
 
           <div className={`mt-5 pt-4 border-t text-center ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
             <p className={`text-[11px] flex items-center justify-center gap-1.5 ${themeClasses.textMuted}`}>
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              Особисті дані надійно ізольовані за вашим акаунтом
+              by NuBase_3D
             </p>
           </div>
         </div>
@@ -998,7 +991,6 @@ export default function App() {
     );
   }
 
-  // --- Якщо акаунт заблоковано адміністратором ---
   if (isBlocked && !isAdmin) {
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 ${themeClasses.bg}`}>
@@ -1008,7 +1000,7 @@ export default function App() {
           </div>
           <h2 className="text-xl font-bold mb-2">Акаунт заблоковано</h2>
           <p className={`text-sm mb-6 ${themeClasses.textMuted}`}>
-            Доступ до цього профілю тимчасово обмежено адміністратором. Зверніться до власника системи.
+            Доступ до цього профілю тимчасово обмежено адміністратором.
           </p>
           <button
             onClick={handleLogout}
@@ -1021,19 +1013,15 @@ export default function App() {
     );
   }
 
-  // --- Попередній розрахунок у модальному вікні ---
   const previewRate =
     modalCustomRate !== '' ? Number(modalCustomRate) : Number(settings.baseRate) || 0;
   const previewBonusObj = calculateBonus(modalRevenue, settings);
   const previewTips = Number(modalTips) || 0;
   const previewTotal =
-    modalType === 'work' || modalType === 'extra'
-      ? previewRate + previewBonusObj.bonus + previewTips
-      : 0;
+    modalType === 'work' || modalType === 'extra' ? previewRate + previewBonusObj.bonus : 0;
 
   return (
     <div className={`min-h-screen transition-colors duration-300 flex ${themeClasses.bg}`}>
-      {/* Toast-сповіщення */}
       {toast && (
         <div className="fixed top-4 right-4 z-50">
           <div
@@ -1049,7 +1037,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Бічна панель для ПК */}
+      {/* Бічна панель */}
       <aside className={`hidden md:flex flex-col w-64 border-r shrink-0 sticky top-0 h-screen p-4 ${themeClasses.sidebar}`}>
         <div className="flex items-center gap-3 px-2 mb-8">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#c07a45] to-[#8c5228] flex items-center justify-center shadow-md">
@@ -1067,6 +1055,7 @@ export default function App() {
           {[
             { id: 'calendar', label: 'Календар', icon: CalendarIcon },
             { id: 'stats', label: 'Статистика', icon: BarChart3 },
+            { id: 'zreport', label: 'Каса / Z-звіт', icon: Calculator },
             { id: 'ai', label: 'АІ-помічник', icon: Sparkles },
             { id: 'settings', label: 'Налаштування', icon: Settings },
             ...(isAdmin ? [{ id: 'admin', label: 'Адмін-панель', icon: Shield }] : []),
@@ -1110,10 +1099,22 @@ export default function App() {
               <LogOut className="w-4 h-4" />
             </button>
           </div>
+          <div className={`pt-2 flex items-center justify-between text-[11px] opacity-65 ${themeClasses.textMuted}`}>
+            <span>by NuBase_3D</span>
+            <a
+              href={DONATE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 hover:text-[#c9874e] transition"
+              title="Підтримати розробника"
+            >
+              <Heart className="w-3 h-3" /> Підтримати
+            </a>
+          </div>
         </div>
       </aside>
 
-      {/* Права частина (Контент) */}
+      {/* Права частина */}
       <div className="flex-1 flex flex-col min-w-0 pb-24 md:pb-8">
         <header
           className={`md:hidden sticky top-0 z-30 border-b backdrop-blur-lg ${
@@ -1128,11 +1129,7 @@ export default function App() {
               <span className="font-bold text-sm">BaristaFlow</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => setShowPwaModal(true)}
-                className={`p-2 rounded-lg border ${themeClasses.cardMuted}`}
-                title="Як встановити на телефон"
-              >
+              <button onClick={() => setShowPwaModal(true)} className={`p-2 rounded-lg border ${themeClasses.cardMuted}`}>
                 <Smartphone className="w-4 h-4 text-[#c9874e]" />
               </button>
               <button
@@ -1146,17 +1143,13 @@ export default function App() {
         </header>
 
         <main className="max-w-5xl w-full mx-auto px-4 py-5 space-y-5">
-          {/* ================= Вкладка 1: КАЛЕНДАР ================= */}
+          {/* ================= КАЛЕНДАР ================= */}
           {activeTab === 'calendar' && (
             <div className={`rounded-3xl border p-4 sm:p-6 ${themeClasses.card}`}>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() =>
-                      setCurrentMonth(
-                        new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1)
-                      )
-                    }
+                    onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))}
                     className={`p-2 rounded-xl border transition hover:border-[#c9874e] ${themeClasses.cardMuted}`}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -1165,11 +1158,7 @@ export default function App() {
                     {UA_MONTHS[currentMonth.getMonth()]} {currentMonth.getFullYear()}
                   </h2>
                   <button
-                    onClick={() =>
-                      setCurrentMonth(
-                        new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1)
-                      )
-                    }
+                    onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))}
                     className={`p-2 rounded-xl border transition hover:border-[#c9874e] ${themeClasses.cardMuted}`}
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -1187,10 +1176,7 @@ export default function App() {
 
               <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2">
                 {UA_WEEKDAYS.map((wd) => (
-                  <div
-                    key={wd}
-                    className={`text-center text-xs font-semibold py-1 ${themeClasses.textMuted}`}
-                  >
+                  <div key={wd} className={`text-center text-xs font-semibold py-1 ${themeClasses.textMuted}`}>
                     {wd}
                   </div>
                 ))}
@@ -1200,7 +1186,6 @@ export default function App() {
                 {calendarDays.map((dayInfo) => {
                   const isToday = dayInfo.key === toDateKey(new Date());
                   let cellStyle = themeClasses.cardMuted;
-
                   if (dayInfo.isCurrentMonth) {
                     if (dayInfo.effectiveType === 'extra') {
                       cellStyle = isDark
@@ -1236,9 +1221,7 @@ export default function App() {
                           {dayInfo.date.getDate()}
                         </span>
                         {dayInfo.effectiveType === 'extra' && (
-                          <span className="text-[10px] px-1 rounded bg-purple-400/20 text-purple-300 font-bold">
-                            +
-                          </span>
+                          <span className="text-[10px] px-1 rounded bg-purple-400/20 text-purple-300 font-bold">+</span>
                         )}
                       </div>
 
@@ -1265,29 +1248,10 @@ export default function App() {
                   );
                 })}
               </div>
-
-              <div className={`flex flex-wrap items-center gap-4 mt-5 pt-4 border-t text-xs ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-[#c9874e]/80" />
-                  <span>Робоча зміна (2/2)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500/80" />
-                  <span>Зміна з касою</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-purple-400/80" />
-                  <span>Заміна / дод.</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-stone-500/30 border border-stone-500/40" />
-                  <span>Вихідний</span>
-                </div>
-              </div>
             </div>
           )}
 
-          {/* ================= Вкладка 2: СТАТИСТИКА ================= */}
+          {/* ================= СТАТИСТИКА ================= */}
           {activeTab === 'stats' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1317,11 +1281,11 @@ export default function App() {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
                   <div className="flex items-center gap-2 text-xs mb-2 text-amber-500 font-medium">
-                    <Wallet className="w-4 h-4" /> Зароблено всього
+                    <Wallet className="w-4 h-4" /> Зароблено (ЗП)
                   </div>
                   <p className="text-2xl font-bold">{formatUAH(statsData.totalEarned)}</p>
                   <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                    За всі {statsData.workedShifts} змін (Ставка + % + Чайові)
+                    За {statsData.workedShifts} змін (Ставка + %, без чайових)
                   </p>
                 </div>
 
@@ -1347,11 +1311,11 @@ export default function App() {
 
                 <div className={`rounded-2xl border p-4 ${themeClasses.card}`}>
                   <div className="flex items-center gap-2 text-xs mb-2 text-purple-500 font-medium">
-                    <Coins className="w-4 h-4" /> Чайові
+                    <Coins className="w-4 h-4" /> Чайові (окремо)
                   </div>
                   <p className="text-2xl font-bold">{formatUAH(statsData.totalTips)}</p>
                   <p className={`text-xs mt-1 ${themeClasses.textMuted}`}>
-                    Приємний бонус ☕
+                    Не входять в ЗП ☕
                   </p>
                 </div>
               </div>
@@ -1398,7 +1362,7 @@ export default function App() {
                         <th className="px-4 py-3 font-medium">Каса</th>
                         <th className="px-4 py-3 font-medium">% бонус</th>
                         <th className="px-4 py-3 font-medium">Чайові</th>
-                        <th className="px-4 py-3 font-medium text-right">Разом</th>
+                        <th className="px-4 py-3 font-medium text-right">ЗП (без чайових)</th>
                       </tr>
                     </thead>
                     <tbody className={`divide-y ${isDark ? 'divide-[#2e2119]' : 'divide-[#ebe0d5]'}`}>
@@ -1435,7 +1399,156 @@ export default function App() {
             </div>
           )}
 
-          {/* ================= Вкладка 3: АІ-ПОМІЧНИК ================= */}
+          {/* ================= КАСА / Z-ЗВІТ ================= */}
+          {activeTab === 'zreport' && (
+            <div className="max-w-3xl mx-auto space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold flex items-center gap-2">
+                    <Calculator className="w-5 h-5 text-[#c9874e]" />
+                    Калькулятор каси (Z-звіт)
+                  </h2>
+                  <p className={`text-xs mt-0.5 ${themeClasses.textMuted}`}>
+                    Швидкий підрахунок купюр, терміналу та звірка на закритті зміни
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setZCounts(DENOMINATIONS.reduce((acc, d) => ({ ...acc, [d]: '' }), {}));
+                      setZFloat('');
+                      setZTerminal('');
+                      setZExpected('');
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium ${themeClasses.cardMuted}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Очистити
+                  </button>
+                  <button
+                    onClick={handleCopyZReport}
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm ${themeClasses.accentBg}`}
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Для Telegram
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <div className={`md:col-span-3 rounded-3xl border p-4 sm:p-5 space-y-2.5 ${themeClasses.card}`}>
+                  <h3 className="text-sm font-bold mb-2">Купюри та монети в касі</h3>
+                  {DENOMINATIONS.map((denom) => {
+                    const count = Number(zCounts[denom]) || 0;
+                    return (
+                      <div key={denom} className={`flex items-center justify-between gap-2 p-2 rounded-xl border ${themeClasses.cardMuted}`}>
+                        <span className="font-bold text-sm w-16">{denom} ₴</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setZCounts((p) => ({ ...p, [denom]: Math.max(0, (Number(p[denom]) || 0) - 1) || '' }))}
+                            className={`w-8 h-8 rounded-lg border font-bold text-sm ${themeClasses.card}`}
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            min="0"
+                            value={zCounts[denom]}
+                            onChange={(e) => setZCounts((p) => ({ ...p, [denom]: e.target.value }))}
+                            placeholder="0"
+                            className={`w-16 text-center rounded-lg border py-1 text-sm font-semibold outline-none ${themeClasses.input}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setZCounts((p) => ({ ...p, [denom]: (Number(p[denom]) || 0) + 1 }))}
+                            className={`w-8 h-8 rounded-lg border font-bold text-sm ${themeClasses.card}`}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <span className={`text-xs font-semibold w-20 text-right ${themeClasses.textMuted}`}>
+                          {formatUAH(denom * count)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="md:col-span-2 space-y-4">
+                  <div className={`rounded-3xl border p-4 sm:p-5 space-y-3 ${themeClasses.card}`}>
+                    <h3 className="text-sm font-bold">Звірка</h3>
+                    <div>
+                      <label className="block text-xs mb-1 opacity-75">Ранковий розмін (₴)</label>
+                      <input
+                        type="number"
+                        value={zFloat}
+                        onChange={(e) => setZFloat(e.target.value)}
+                        placeholder="Наприклад, 1000"
+                        className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs mb-1 opacity-75">Термінал / картка (₴)</label>
+                      <input
+                        type="number"
+                        value={zTerminal}
+                        onChange={(e) => setZTerminal(e.target.value)}
+                        placeholder="Наприклад, 15400"
+                        className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs mb-1 opacity-75">Каса по програмі / Z-звіту (₴)</label>
+                      <input
+                        type="number"
+                        value={zExpected}
+                        onChange={(e) => setZExpected(e.target.value)}
+                        placeholder="Для звірки нестачі"
+                        className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${themeClasses.input}`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={`rounded-3xl border p-4 sm:p-5 space-y-2 text-sm ${themeClasses.card}`}>
+                    <div className="flex justify-between">
+                      <span className={themeClasses.textMuted}>Готівка в шухляді:</span>
+                      <span className="font-semibold">{formatUAH(zCashTotal)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className={themeClasses.textMuted}>Виручка готівкою:</span>
+                      <span className="font-semibold">{formatUAH(zCashRevenue)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className={themeClasses.textMuted}>Термінал:</span>
+                      <span className="font-semibold">{formatUAH(Number(zTerminal) || 0)}</span>
+                    </div>
+                    <div className={`flex justify-between text-base font-bold pt-2 border-t ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
+                      <span>Разом каса:</span>
+                      <span className="text-[#c9874e]">{formatUAH(zGrandTotal)}</span>
+                    </div>
+                    {zDiff !== null && (
+                      <div
+                        className={`mt-2 p-2.5 rounded-xl text-center text-xs font-bold ${
+                          zDiff === 0
+                            ? 'bg-emerald-500/15 text-emerald-500'
+                            : zDiff > 0
+                            ? 'bg-amber-500/15 text-amber-500'
+                            : 'bg-red-500/15 text-red-400'
+                        }`}
+                      >
+                        {zDiff === 0
+                          ? 'Сходиться ідеально ✅'
+                          : zDiff > 0
+                          ? `Надлишок: +${formatUAH(zDiff)} ⚠️`
+                          : `Нестача: ${formatUAH(zDiff)} ❌`}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= АІ-ПОМІЧНИК ================= */}
           {activeTab === 'ai' && (
             <div className={`rounded-3xl border flex flex-col h-[70vh] overflow-hidden ${themeClasses.card}`}>
               <div className={`p-4 border-b flex items-center gap-3 ${isDark ? 'border-[#33241c]' : 'border-[#e6d7c8]'}`}>
@@ -1466,10 +1579,7 @@ export default function App() {
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
                 {chatMessages.map((msg, idx) => (
-                  <div
-                    key={idx}
-                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
+                  <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                     <div
                       className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
                         msg.role === 'user'
@@ -1483,9 +1593,7 @@ export default function App() {
                 ))}
                 {chatLoading && (
                   <div className="flex justify-start">
-                    <div className={`px-4 py-2.5 rounded-2xl border text-sm ${themeClasses.cardMuted}`}>
-                      Думаю... ☕
-                    </div>
+                    <div className={`px-4 py-2.5 rounded-2xl border text-sm ${themeClasses.cardMuted}`}>Думаю... ☕</div>
                   </div>
                 )}
                 <div ref={chatEndRef} />
@@ -1516,7 +1624,7 @@ export default function App() {
             </div>
           )}
 
-          {/* ================= Вкладка 4: НАЛАШТУВАННЯ ================= */}
+          {/* ================= НАЛАШТУВАННЯ ================= */}
           {activeTab === 'settings' && (
             <div className="max-w-2xl mx-auto space-y-5">
               <div className={`rounded-3xl border p-6 space-y-4 ${themeClasses.card}`}>
@@ -1622,10 +1730,7 @@ export default function App() {
                         <div className="col-span-2 flex justify-end">
                           <button
                             type="button"
-                            onClick={() => {
-                              const next = settings.bonusTiers.filter((_, i) => i !== idx);
-                              setSettings({ ...settings, bonusTiers: next });
-                            }}
+                            onClick={() => setSettings({ ...settings, bonusTiers: settings.bonusTiers.filter((_, i) => i !== idx) })}
                             className="p-2 rounded-xl border border-red-500/30 text-red-400 hover:bg-red-500/10"
                           >
                             <X className="w-4 h-4" />
@@ -1641,7 +1746,7 @@ export default function App() {
                   </div>
                 ) : settings.bonusMode === 'none' ? (
                   <p className={`text-xs ${themeClasses.textMuted}`}>
-                    Бонус від каси вимкнено — рахується лише базова ставка та чайові.
+                    Бонус від каси вимкнено — рахується лише базова ставка (чайові окремо).
                   </p>
                 ) : settings.bonusMode === 'single' ? (
                   <div>
@@ -1704,18 +1809,9 @@ export default function App() {
 
                 <div className={`pt-4 border-t flex flex-wrap gap-2 justify-between ${isDark ? 'border-[#2c2723]' : 'border-[#e8dfd5]'}`}>
                   <button
-                    onClick={() => setShowPwaModal(true)}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${themeClasses.cardMuted}`}
-                  >
-                    <Smartphone className="w-4 h-4 text-[#c9874e]" />
-                    Як встановити на телефон
-                  </button>
-                  <button
                     onClick={() => (isAdmin ? setActiveTab('admin') : setShowAdminLoginModal(true))}
                     className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium ${
-                      isAdmin
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-                        : themeClasses.cardMuted
+                      isAdmin ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' : themeClasses.cardMuted
                     }`}
                   >
                     <Shield className="w-4 h-4" />
@@ -1723,17 +1819,16 @@ export default function App() {
                   </button>
                   <button
                     onClick={handleLogout}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm font-medium hover:bg-red-500/20 transition"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm font-medium"
                   >
-                    <LogOut className="w-4 h-4" />
-                    Вийти з акаунту
+                    <LogOut className="w-4 h-4" /> Вийти
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ================= Вкладка 5: АДМІН-ПАНЕЛЬ ================= */}
+          {/* ================= АДМІН-ПАНЕЛЬ ================= */}
           {activeTab === 'admin' && isAdmin && (() => {
             const filteredAdminUsers = allUsersRegistry
               .filter((u) => {
@@ -1946,6 +2041,7 @@ export default function App() {
         </main>
       </div>
 
+      {/* Нижній бар для мобільних */}
       {/* Модальне вікно детальної картки користувача (Адмін) */}
       {selectedAdminUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -1986,25 +2082,18 @@ export default function App() {
         </div>
       )}
 
-      {/* Модальне вікно входу в Адмін-панель */}
+      {/* Модальне вікно входу адміністратора */}
       {showAdminLoginModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-bold flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-[#c9874e]" />
-                Вхід адміністратора
+                <KeyRound className="w-5 h-5 text-[#c9874e]" /> Вхід адміністратора
               </h3>
-              <button
-                onClick={() => setShowAdminLoginModal(false)}
-                className="p-1.5 rounded-lg hover:bg-amber-500/10"
-              >
+              <button onClick={() => setShowAdminLoginModal(false)} className="p-1.5 rounded-lg">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className={`text-xs mb-4 ${themeClasses.textMuted}`}>
-              Введіть секретний код для доступу до загальної статистики та керування акаунтами.
-            </p>
             <form onSubmit={handleAdminLogin} className="space-y-3">
               <input
                 type="password"
@@ -2014,10 +2103,7 @@ export default function App() {
                 className={`w-full rounded-xl border px-4 py-2.5 outline-none text-sm ${themeClasses.input}`}
                 autoFocus
               />
-              <button
-                type="submit"
-                className={`w-full py-2.5 rounded-xl font-semibold shadow-lg ${themeClasses.accentBg}`}
-              >
+              <button type="submit" className={`w-full py-2.5 rounded-xl font-semibold ${themeClasses.accentBg}`}>
                 Увійти в адмінку
               </button>
             </form>
@@ -2025,65 +2111,18 @@ export default function App() {
         </div>
       )}
 
-      {/* Модальне вікно інструкції PWA */}
-      {showPwaModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold flex items-center gap-2">
-                <Smartphone className="w-5 h-5 text-[#c9874e]" />
-                На телефон як додаток
-              </h3>
-              <button onClick={() => setShowPwaModal(false)} className="p-1.5 rounded-lg hover:bg-amber-500/10">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-4 text-sm">
-              <div className={`p-3.5 rounded-2xl border ${themeClasses.cardMuted}`}>
-                <p className="font-bold mb-1 flex items-center gap-1.5">
-                  <Share className="w-4 h-4 text-[#c9874e]" /> iPhone (Safari)
-                </p>
-                <p className={themeClasses.textMuted}>
-                  Натисніть кнопку <b>«Поділитися»</b> внизу екрана → виберіть <b>«На початковий екран»</b>.
-                </p>
-              </div>
-              <div className={`p-3.5 rounded-2xl border ${themeClasses.cardMuted}`}>
-                <p className="font-bold mb-1 flex items-center gap-1.5">
-                  <MoreVertical className="w-4 h-4 text-[#c9874e]" /> Android (Chrome)
-                </p>
-                <p className={themeClasses.textMuted}>
-                  Натисніть <b>три крапки (⋮)</b> у правому верхньому куті → виберіть <b>«Встановити застосунок»</b> або <b>«Додати на головний екран»</b>.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setShowPwaModal(false)}
-              className={`w-full mt-5 py-2.5 rounded-xl font-semibold ${themeClasses.accentBg}`}
-            >
-              Зрозуміло
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Модальне вікно редагування дня / каси */}
+      {/* Модальне вікно редагування дня */}
       {selectedDayKey && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl ${themeClasses.card}`}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold">
-                {parseDateKey(selectedDayKey).getDate()}{' '}
-                {UA_MONTHS_GEN[parseDateKey(selectedDayKey).getMonth()]}{' '}
-                {parseDateKey(selectedDayKey).getFullYear()}
+                {parseDateKey(selectedDayKey).getDate()} {UA_MONTHS_GEN[parseDateKey(selectedDayKey).getMonth()]}
               </h3>
-              <button
-                onClick={() => setSelectedDayKey(null)}
-                className="p-1.5 rounded-lg hover:bg-amber-500/10"
-              >
+              <button onClick={() => setSelectedDayKey(null)} className="p-1.5 rounded-lg">
                 <X className="w-5 h-5" />
               </button>
             </div>
-
             <div className="grid grid-cols-3 gap-2 mb-4">
               {[
                 { id: 'work', label: 'Робочий' },
@@ -2093,118 +2132,86 @@ export default function App() {
                 <button
                   key={t.id}
                   onClick={() => setModalType(t.id)}
-                  className={`py-2 rounded-xl border text-sm font-medium transition ${
-                    modalType === t.id
-                      ? 'bg-amber-600 text-white border-amber-500'
-                      : themeClasses.cardMuted
+                  className={`py-2 rounded-xl border text-sm font-medium ${
+                    modalType === t.id ? 'bg-amber-600 text-white border-amber-500' : themeClasses.cardMuted
                   }`}
                 >
                   {t.label}
                 </button>
               ))}
             </div>
-
             {(modalType === 'work' || modalType === 'extra') && (
               <div className="space-y-3 mb-5">
-                <div>
-                  <label className="block text-xs font-medium mb-1">Каса за день (грн)</label>
+                <input
+                  type="number"
+                  value={modalRevenue}
+                  onChange={(e) => setModalRevenue(e.target.value)}
+                  placeholder="Каса за день (грн)"
+                  className={`w-full rounded-xl border px-3.5 py-2.5 outline-none text-lg font-bold ${themeClasses.input}`}
+                  autoFocus
+                />
+                <div className="grid grid-cols-2 gap-3">
                   <input
                     type="number"
-                    value={modalRevenue}
-                    onChange={(e) => setModalRevenue(e.target.value)}
-                    placeholder="Наприклад, 18500"
-                    className={`w-full rounded-xl border px-3.5 py-2.5 outline-none text-lg font-bold ${themeClasses.input}`}
-                    autoFocus
+                    value={modalTips}
+                    onChange={(e) => setModalTips(e.target.value)}
+                    placeholder="Чайові (окремо)"
+                    className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
                   />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Чайові (грн)</label>
-                    <input
-                      type="number"
-                      value={modalTips}
-                      onChange={(e) => setModalTips(e.target.value)}
-                      placeholder="0"
-                      className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">
-                      Інша ставка (необов'язково)
-                    </label>
-                    <input
-                      type="number"
-                      value={modalCustomRate}
-                      onChange={(e) => setModalCustomRate(e.target.value)}
-                      placeholder={`${settings.baseRate}`}
-                      className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium mb-1">Нотатка</label>
                   <input
-                    type="text"
-                    value={modalNote}
-                    onChange={(e) => setModalNote(e.target.value)}
-                    placeholder="Наприклад, ранкова зміна / заміна"
-                    className={`w-full rounded-xl border px-3 py-2 outline-none text-sm ${themeClasses.input}`}
+                    type="number"
+                    value={modalCustomRate}
+                    onChange={(e) => setModalCustomRate(e.target.value)}
+                    placeholder={`Ставка (${settings.baseRate})`}
+                    className={`w-full rounded-xl border px-3 py-2 outline-none ${themeClasses.input}`}
                   />
                 </div>
-
+                <input
+                  type="text"
+                  value={modalNote}
+                  onChange={(e) => setModalNote(e.target.value)}
+                  placeholder="Нотатка"
+                  className={`w-full rounded-xl border px-3 py-2 outline-none text-sm ${themeClasses.input}`}
+                />
                 <div className={`rounded-2xl p-3.5 border ${themeClasses.cardMuted}`}>
                   <div className="flex justify-between text-xs mb-1">
                     <span className={themeClasses.textMuted}>Ставка:</span>
                     <span>{formatUAH(previewRate)}</span>
                   </div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className={themeClasses.textMuted}>
-                      Бонус ({previewBonusObj.percent}% від каси):
-                    </span>
+                    <span className={themeClasses.textMuted}>Бонус ({previewBonusObj.percent}%):</span>
                     <span className="text-emerald-500">+{formatUAH(previewBonusObj.bonus)}</span>
                   </div>
-                  {previewTips > 0 && (
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className={themeClasses.textMuted}>Чайові:</span>
-                      <span className="text-purple-400">+{formatUAH(previewTips)}</span>
-                    </div>
-                  )}
                   <div className={`flex justify-between font-bold text-base pt-2 mt-1 border-t ${isDark ? 'border-[#33241c]' : 'border-[#e6d7c8]'}`}>
-                    <span>Разом за зміну:</span>
+                    <span>ЗП за зміну (без чайових):</span>
                     <span className="text-amber-500">{formatUAH(previewTotal)}</span>
                   </div>
+                  {previewTips > 0 && (
+                    <div className="flex justify-between text-xs mt-1 text-purple-400">
+                      <span>Чайові (окремо):</span>
+                      <span>+{formatUAH(previewTips)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
-
-            <button
-              onClick={handleSaveDayModal}
-              className={`w-full py-3 rounded-xl font-semibold shadow-lg transition hover:opacity-95 ${themeClasses.accentBg}`}
-            >
+            <button onClick={handleSaveDayModal} className={`w-full py-3 rounded-xl font-semibold ${themeClasses.accentBg}`}>
               Зберегти
             </button>
           </div>
         </div>
       )}
 
-      {/* Модальне вікно автозаповнення графіку 2/2 */}
+      {/* Модальне вікно автозаповнення 2/2 */}
       {showAutoFillModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-bold">Графік 2 через 2</h3>
-              <button
-                onClick={() => setShowAutoFillModal(false)}
-                className="p-1.5 rounded-lg hover:bg-amber-500/10"
-              >
+              <button onClick={() => setShowAutoFillModal(false)} className="p-1.5 rounded-lg">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className={`text-sm mb-4 ${themeClasses.textMuted}`}>
-              Обери перший робочий день із пари. Увесь календар автоматично заповниться за шаблоном 2 робочих / 2 вихідних.
-            </p>
             <input
               type="date"
               value={settings.anchorDate}
@@ -2217,9 +2224,29 @@ export default function App() {
                 setShowAutoFillModal(false);
                 showToast('Графік 2/2 оновлено! 📅');
               }}
-              className={`w-full py-3 rounded-xl font-semibold shadow-lg ${themeClasses.accentBg}`}
+              className={`w-full py-3 rounded-xl font-semibold ${themeClasses.accentBg}`}
             >
               Застосувати графік
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Модальне вікно PWA */}
+      {showPwaModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl ${themeClasses.card}`}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold">На телефон як додаток</h3>
+              <button onClick={() => setShowPwaModal(false)} className="p-1.5 rounded-lg">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className={`text-sm mb-4 ${themeClasses.textMuted}`}>
+              iPhone (Safari): «Поділитися» → «На початковий екран». Android (Chrome): меню (⋮) → «Встановити застосунок».
+            </p>
+            <button onClick={() => setShowPwaModal(false)} className={`w-full py-2.5 rounded-xl font-semibold ${themeClasses.accentBg}`}>
+              Зрозуміло
             </button>
           </div>
         </div>
