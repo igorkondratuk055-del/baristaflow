@@ -21,7 +21,7 @@ export default function Onboarding({ user, today, onSave, onLogout }) {
       scheduleOn: on,
       scheduleOff: off,
       workStartDate: f.workStartDate,
-      theme: localStorage.getItem('bf:theme') || 'dark',
+      theme: localStorage.getItem('bf:theme') || 'season',
     });
   };
   return (

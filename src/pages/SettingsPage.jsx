@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { ChevronRight, Heart, LogOut, Moon, ShieldCheck, Smartphone, Sun } from 'lucide-react';
+import { ChevronRight, Heart, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
 import { DONATE_URL } from '../config.js';
 import { toNumber } from '../lib/payroll.js';
 import { termsText } from '../lib/assistant.js';
 import { PayTermsForm } from '../components/TermsForm.jsx';
-import { copyText, Field, MoneyInput, Segmented, Sheet, useToast } from '../components/ui.jsx';
+import LookPicker from '../components/LookPicker.jsx';
+import { seasonOf } from '../lib/themes.js';
+import { Field, MoneyInput, Sheet, useToast } from '../components/ui.jsx';
 import { termsAt } from '../lib/payroll.js';
 
 function ProfileForm({ settings, onSave }) {
@@ -30,7 +32,7 @@ function ProfileForm({ settings, onSave }) {
   );
 }
 
-export default function SettingsPage({ user, data, actions, today, theme, setTheme, onLogout, onDev }) {
+export default function SettingsPage({ user, data, actions, today, look, onLook, onLogout, onDev }) {
   const toast = useToast();
   const [sheet, setSheet] = useState(null);
   const { settings } = data;
@@ -43,16 +45,17 @@ export default function SettingsPage({ user, data, actions, today, theme, setThe
         <button type="button" className="btn btn-quiet" onClick={() => setSheet('terms')}>Змінити умови</button>
       </section>
 
+      <section className="card p-5" aria-label="Оформлення">
+        <h2 className="mb-4 font-bold">Оформлення</h2>
+        <LookPicker look={look} seasonPalette={look.season || seasonOf(today)} onChange={onLook} />
+      </section>
+
       <section className="card p-5" aria-label="Профіль">
         <h2 className="mb-4 font-bold">Профіль</h2>
         <ProfileForm settings={settings} onSave={(patch) => { actions.saveSettings(patch); toast('Профіль збережено'); }} />
       </section>
 
       <section className="card divide-y divide-line overflow-hidden" aria-label="Застосунок">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-          <span className="flex items-center gap-3">{theme === 'dark' ? <Moon className="size-5 text-dim" /> : <Sun className="size-5 text-dim" />} Тема</span>
-          <div className="w-52"><Segmented label="Тема" value={theme} onChange={setTheme} options={[{ id: 'dark', label: 'Темна' }, { id: 'light', label: 'Світла' }]} /></div>
-        </div>
         <button type="button" className={link} onClick={() => setSheet('install')}><Smartphone className="size-5 text-dim" /><span className="flex-1">Встановити на телефон</span><ChevronRight className="size-4 text-dim" /></button>
         <button type="button" className={link} onClick={() => setSheet('privacy')}><ShieldCheck className="size-5 text-dim" /><span className="flex-1">Хто бачить мої дані</span><ChevronRight className="size-4 text-dim" /></button>
         <a className={link} href={DONATE_URL} target="_blank" rel="noopener noreferrer"><Heart className="size-5 text-dim" /><span className="flex-1">Підтримати розробника</span><ChevronRight className="size-4 text-dim" /></a>
@@ -80,11 +83,9 @@ export default function SettingsPage({ user, data, actions, today, theme, setThe
       {sheet === 'privacy' && (
         <Sheet title="Хто бачить мої дані" onClose={() => setSheet(null)}>
           <div className="space-y-3 text-sm">
-            <p>Ваші зміни, касу й зарплату бачите ви та адміністратор застосунку. Інші баристи доступу не мають: це перевіряє сервер.</p>
+            <p>Ваші зміни, касу й зарплату бачите лише ви та адміністратор застосунку. Інші баристи їх не бачать.</p>
             <p>Помічник отримує лише цифри та графік, без імені, пошти, телефону й назви кав'ярні.</p>
             <p>Після виходу записи стираються з цього пристрою, але лишаються у вашому акаунті.</p>
-            <p className="text-dim">ID акаунта для підтримки: <span className="break-all">{user.uid}</span></p>
-            <button type="button" className="btn btn-quiet w-full" onClick={async () => ((await copyText(user.uid)) ? toast('ID скопійовано') : toast('Не вдалося скопіювати', 'error'))}>Скопіювати ID</button>
           </div>
         </Sheet>
       )}

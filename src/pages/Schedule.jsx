@@ -4,6 +4,7 @@ import { addDays, dayLabel, diffDays, monthOf, plural, shiftsWord, weekdayFull }
 import { dayInfo, forecast, goalPlan, summarizeMonth, termsAt, uah } from '../lib/payroll.js';
 import Calendar from '../components/Calendar.jsx';
 import { ScheduleForm } from '../components/TermsForm.jsx';
+import { SeasonScene } from '../components/Season.jsx';
 import { MonthNav, Sheet, useToast } from '../components/ui.jsx';
 
 function GoalLine({ settings, sum, today, onOpenSettings }) {
@@ -31,7 +32,7 @@ function GoalLine({ settings, sum, today, onOpenSettings }) {
   );
 }
 
-export default function Schedule({ data, actions, today, month, setMonth, openDay, goTo }) {
+export default function Schedule({ data, actions, today, month, setMonth, openDay, goTo, season }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const { settings, shifts } = data;
@@ -45,7 +46,9 @@ export default function Schedule({ data, actions, today, month, setMonth, openDa
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[1fr_20rem]">
-      <section className="card p-5 lg:col-start-2 lg:row-start-1" aria-label="Сьогодні">
+      <section className="card overflow-hidden lg:col-start-2 lg:row-start-1" aria-label="Сьогодні">
+        <SeasonScene season={season} />
+        <div className="p-5">
         <p className="text-sm text-dim first-letter:uppercase">{weekdayFull(today)}, {dayLabel(today)}</p>
         <h1 className="mt-1 text-2xl font-bold">
           {now.isWorking ? (now.type === 'extra' ? 'Сьогодні заміна' : 'Сьогодні зміна') : 'Сьогодні вихідний'}
@@ -64,6 +67,7 @@ export default function Schedule({ data, actions, today, month, setMonth, openDa
           <p className="text-3xl font-bold">{uah(sum.earned)}</p>
           <p className="mt-1 mb-4 text-sm text-dim">{shiftsWord(sum.worked.length)}, прогноз {uah(Math.round(forecast(sum)))}</p>
           <GoalLine settings={settings} sum={sum} today={today} onOpenSettings={() => goTo('settings')} />
+        </div>
         </div>
       </section>
 

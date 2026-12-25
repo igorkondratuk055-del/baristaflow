@@ -5,6 +5,8 @@ import { Ban, Calculator, CalendarDays, Coffee, MessageCircle, Settings, Wallet,
 import { allSynced, appCheckReady, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
 import { monthOf, toKey } from './lib/dates.js';
+import { resolveLook } from './lib/themes.js';
+import { SeasonBackdrop } from './components/Season.jsx';
 import { Sheet, ToastProvider, useToast } from './components/ui.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
@@ -59,7 +61,7 @@ function useOnline() {
   return online;
 }
 
-function Main({ user, theme, setTheme }) {
+function Main({ user, look, setLook }) {
   const toast = useToast();
   const today = useToday();
   const online = useOnline();
@@ -89,8 +91,8 @@ function Main({ user, theme, setTheme }) {
   }, [user.uid]);
 
   useEffect(() => {
-    if (status === 'ready' && settings.theme) setTheme(settings.theme === 'light' ? 'light' : 'dark');
-  }, [status, settings.theme, setTheme]);
+    if (status === 'ready' && settings.theme) setLook({ theme: settings.theme, seasonOverride: settings.seasonOverride || 'auto' });
+  }, [status, settings.theme, settings.seasonOverride, setLook]);
 
   // Контакти для адміна. Суми сюди не пишемо: адмін-панель рахує їх із самих змін.
   const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '']);
@@ -146,11 +148,11 @@ function Main({ user, theme, setTheme }) {
       <main className="mx-auto w-full max-w-6xl min-w-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28 sm:px-5 md:py-5">
         {!online && <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-warn/40 px-4 py-2.5 text-sm text-warn"><WifiOff className="size-4 shrink-0" /> Немає інтернету. Записи збережуться на пристрої й надішлються пізніше.</p>}
         <Suspense fallback={<p className="p-10 text-center text-dim">Завантажую…</p>}>
-          {active === 'schedule' && <Schedule {...shared} />}
+          {active === 'schedule' && <Schedule {...shared} season={look.season} />}
           {active === 'salary' && <Salary {...shared} />}
           {active === 'cash' && <Cash {...shared} />}
           {active === 'assistant' && <Assistant data={data} today={today} messages={messages} setMessages={setMessages} />}
-          {active === 'settings' && <SettingsPage {...shared} user={user} theme={theme} setTheme={(t) => { setTheme(t); actions.saveSettings({ theme: t }); }} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
+          {active === 'settings' && <SettingsPage {...shared} user={user} look={look} onLook={(patch) => { setLook(patch); actions.saveSettings({ theme: look.theme, seasonOverride: look.choice, ...patch }); }} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
           {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
         </Suspense>
       </main>
@@ -184,13 +186,18 @@ function Main({ user, theme, setTheme }) {
 
 export default function App() {
   const [user, setUser] = useState(undefined);
-  const [theme, setThemeState] = useState(() => (localStorage.getItem('bf:theme') === 'light' ? 'light' : 'dark'));
-  const setTheme = useCallback((t) => { localStorage.setItem('bf:theme', t); setThemeState(t); }, []);
+  const today = useToday();
+  const [picked, setPicked] = useState(() => ({ theme: localStorage.getItem('bf:theme') || 'season', seasonOverride: localStorage.getItem('bf:season') || 'auto' }));
+  const setLook = useCallback((patch) => setPicked((prev) => ({ ...prev, ...patch })), []);
+  const look = useMemo(() => resolveLook(picked.theme, picked.seasonOverride, today), [picked, today]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f6f1ea' : '#13100e');
-  }, [theme]);
+    const root = document.documentElement;
+    root.dataset.theme = look.palette;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--c-page').trim());
+    localStorage.setItem('bf:theme', look.theme);
+    localStorage.setItem('bf:season', look.choice);
+  }, [look]);
 
   useEffect(() => {
     let stop = () => {};
@@ -203,7 +210,8 @@ export default function App() {
 
   return (
     <ToastProvider>
-      {user === undefined ? <Splash /> : user ? <Main key={user.uid} user={user} theme={theme} setTheme={setTheme} /> : <Auth />}
+      <SeasonBackdrop season={look.season} />
+      {user === undefined ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} /> : <Auth />}
     </ToastProvider>
   );
 }

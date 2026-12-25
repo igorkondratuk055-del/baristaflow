@@ -1,38 +1,182 @@
 @import "tailwindcss";
 
-@custom-variant light (&:where([data-theme=light], [data-theme=light] *));
-
-:root {
+/* Палітри. Контраст тексту перевіряє src/lib/themes.test.js */
+[data-theme='dark'],
+:root:not([data-theme]) {
   color-scheme: dark;
-  --c-page: #13100e;
-  --c-surface: #1d1916;
-  --c-sunken: #161311;
-  --c-line: #352e28;
-  --c-ink: #f0e9e2;
-  --c-dim: #ab9d90;
-  --c-accent: #c07a45;
-  --c-accent-ink: #e0a272;
-  --c-on-accent: #1a0f07;
-  --c-good: #6cc79b;
-  --c-tips: #8fb4e8;
-  --c-bad: #f08a7c;
-  --c-warn: #e6bb5c;
+  --c-page: #1a110b;
+  --c-surface: #291b12;
+  --c-sunken: #1f140d;
+  --c-line: #4a3322;
+  --c-ink: #f8ece0;
+  --c-dim: #c9ad97;
+  --c-accent: #d98847;
+  --c-accent-ink: #f0ad78;
+  --c-on-accent: #1f0f04;
+  --c-good: #7fd3a2;
+  --c-tips: #a3c0f2;
+  --c-bad: #ff9f8e;
+  --c-warn: #f0c566;
+}
+[data-theme='black'] {
+  color-scheme: dark;
+  --c-page: #000000;
+  --c-surface: #0f0f10;
+  --c-sunken: #050505;
+  --c-line: #2b2b2e;
+  --c-ink: #f5f5f5;
+  --c-dim: #a6a6ab;
+  --c-accent: #e08b4a;
+  --c-accent-ink: #f2a76e;
+  --c-on-accent: #1a0c02;
+  --c-good: #6fd6a0;
+  --c-tips: #9abcf7;
+  --c-bad: #ff9486;
+  --c-warn: #f0c45c;
 }
 [data-theme='light'] {
   color-scheme: light;
-  --c-page: #f6f1ea;
-  --c-surface: #ffffff;
-  --c-sunken: #f1e9df;
-  --c-line: #dfd3c5;
-  --c-ink: #2a211b;
-  --c-dim: #6f6055;
-  --c-accent: #9c5826;
-  --c-accent-ink: #8a4b1e;
+  --c-page: #f8efe3;
+  --c-surface: #fffcf7;
+  --c-sunken: #f5e8d8;
+  --c-line: #e2cdb3;
+  --c-ink: #2f1f14;
+  --c-dim: #715643;
+  --c-accent: #a3561f;
+  --c-accent-ink: #8c4514;
   --c-on-accent: #ffffff;
-  --c-good: #1f7a50;
-  --c-tips: #2f62a8;
-  --c-bad: #b3372a;
-  --c-warn: #8a6100;
+  --c-good: #1b6b45;
+  --c-tips: #2a5a9e;
+  --c-bad: #a93024;
+  --c-warn: #7a5200;
+}
+[data-theme='matcha'] {
+  color-scheme: dark;
+  --c-page: #0d1a13;
+  --c-surface: #15291e;
+  --c-sunken: #101f17;
+  --c-line: #2b4d3a;
+  --c-ink: #eaf6ee;
+  --c-dim: #9fc4af;
+  --c-accent: #69b987;
+  --c-accent-ink: #92d9ad;
+  --c-on-accent: #06180d;
+  --c-good: #8adba9;
+  --c-tips: #9dc4ee;
+  --c-bad: #ff9f91;
+  --c-warn: #e9ca6b;
+}
+[data-theme='berry'] {
+  color-scheme: dark;
+  --c-page: #1b0f20;
+  --c-surface: #2b1933;
+  --c-sunken: #211327;
+  --c-line: #50305e;
+  --c-ink: #f8ebfc;
+  --c-dim: #c9a8d4;
+  --c-accent: #c274dd;
+  --c-accent-ink: #e0a5f3;
+  --c-on-accent: #1d0526;
+  --c-good: #84d6a8;
+  --c-tips: #a5bffa;
+  --c-bad: #ff9d9d;
+  --c-warn: #f0c76b;
+}
+[data-theme='hazelnut'] {
+  color-scheme: dark;
+  --c-page: #1c1408;
+  --c-surface: #2d200e;
+  --c-sunken: #22180a;
+  --c-line: #55401d;
+  --c-ink: #fdf1d8;
+  --c-dim: #ceb488;
+  --c-accent: #dba63d;
+  --c-accent-ink: #f1c668;
+  --c-on-accent: #211500;
+  --c-good: #8fd39a;
+  --c-tips: #a6c2ee;
+  --c-bad: #ffa18a;
+  --c-warn: #f3ca62;
+}
+[data-theme='snow'] {
+  color-scheme: dark;
+  --c-page: #0b1624;
+  --c-surface: #132438;
+  --c-sunken: #0e1b2b;
+  --c-line: #2a4763;
+  --c-ink: #ebf5ff;
+  --c-dim: #9dbbd6;
+  --c-accent: #5cb0e2;
+  --c-accent-ink: #93d0f5;
+  --c-on-accent: #03131f;
+  --c-good: #7fd6b0;
+  --c-tips: #a9c1fb;
+  --c-bad: #ffa097;
+  --c-warn: #edca70;
+}
+[data-theme='winter'] {
+  color-scheme: dark;
+  --c-page: #0c1a2b;
+  --c-surface: #15293f;
+  --c-sunken: #102134;
+  --c-line: #2f4e6c;
+  --c-ink: #eef7ff;
+  --c-dim: #a3c0d9;
+  --c-accent: #7cc0ea;
+  --c-accent-ink: #a9daf8;
+  --c-on-accent: #04141f;
+  --c-good: #83d8b5;
+  --c-tips: #b2c5fc;
+  --c-bad: #ffa39b;
+  --c-warn: #efcd76;
+}
+[data-theme='spring'] {
+  color-scheme: light;
+  --c-page: #f3f7ec;
+  --c-surface: #fffffb;
+  --c-sunken: #e9f1df;
+  --c-line: #c9dbb8;
+  --c-ink: #22301f;
+  --c-dim: #52664b;
+  --c-accent: #a83f6b;
+  --c-accent-ink: #9a3460;
+  --c-on-accent: #ffffff;
+  --c-good: #1f6b3b;
+  --c-tips: #2c5c9c;
+  --c-bad: #a8322b;
+  --c-warn: #735600;
+}
+[data-theme='summer'] {
+  color-scheme: light;
+  --c-page: #fff5dc;
+  --c-surface: #fffdf6;
+  --c-sunken: #fdecc4;
+  --c-line: #ecd29a;
+  --c-ink: #33240c;
+  --c-dim: #6d5529;
+  --c-accent: #b04c10;
+  --c-accent-ink: #974009;
+  --c-on-accent: #ffffff;
+  --c-good: #1a6a44;
+  --c-tips: #1f5d92;
+  --c-bad: #a92f1f;
+  --c-warn: #755200;
+}
+[data-theme='autumn'] {
+  color-scheme: dark;
+  --c-page: #20100a;
+  --c-surface: #331b10;
+  --c-sunken: #27140c;
+  --c-line: #5b3320;
+  --c-ink: #fdeade;
+  --c-dim: #d6ab94;
+  --c-accent: #e2793a;
+  --c-accent-ink: #f7a672;
+  --c-on-accent: #220c02;
+  --c-good: #a5d088;
+  --c-tips: #adc0ec;
+  --c-bad: #ff9e89;
+  --c-warn: #f4c45a;
 }
 
 @theme inline {
@@ -97,7 +241,16 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / 0.6); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
+/* Сезонні ефекти: лише transform та opacity, під вмістом сторінки */
+.fall { position: absolute; top: -8%; animation: fall linear infinite; will-change: transform; }
+.fall > i { display: block; animation: sway ease-in-out infinite alternate; }
+.rise { position: absolute; bottom: -4%; border-radius: 50%; animation: rise linear infinite; will-change: transform; }
+@keyframes fall { to { transform: translateY(118vh); } }
+@keyframes rise { 20%, 70% { opacity: 0.55; } to { transform: translateY(-70vh); opacity: 0; } }
+@keyframes sway { from { transform: translateX(-14px) rotate(-30deg); } to { transform: translateX(18px) rotate(70deg); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .fall, .rise { display: none; }
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 @media print {

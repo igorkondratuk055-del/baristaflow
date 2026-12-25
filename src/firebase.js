@@ -74,7 +74,7 @@ export async function logoutAndWipe() {
   }
   sessionStorage.clear();
   Object.keys(localStorage)
-    .filter((k) => k.startsWith('bf:') && k !== 'bf:theme')
+    .filter((k) => k.startsWith('bf:') && k !== 'bf:theme' && k !== 'bf:season')
     .forEach((k) => localStorage.removeItem(k));
   window.location.reload();
 }
