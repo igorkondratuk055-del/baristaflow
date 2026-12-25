@@ -1,0 +1,120 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+
+const ROOT = 'artifacts/barista-flow-app';
+const reg = (uid) => `${ROOT}/public/data/users/${uid}`;
+const settings = (uid) => `${ROOT}/users/${uid}/profile/settings`;
+const shift = (uid, day = '2026-12-01') => `${ROOT}/users/${uid}/shifts/${day}`;
+const payout = (uid, id = 'p1') => `${ROOT}/users/${uid}/payouts/${id}`;
+const okShift = { type: 'work', revenue: 35000, tips: 200, note: '', customRate: '' };
+const okPayout = { date: '2026-12-15', month: '2026-12', amount: 5000, kind: 'advance', note: '', by: 'self' };
+
+let env;
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-baristaflow',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+  });
+});
+afterAll(() => env?.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, `${ROOT}/admins/boss`), { note: 'admin' });
+    for (const uid of ['anna', 'bohdan']) {
+      await setDoc(doc(db, reg(uid)), { userName: uid, phone: '1' });
+      await setDoc(doc(db, settings(uid)), { userName: uid, baseRate: 1330 });
+      await setDoc(doc(db, shift(uid)), okShift);
+    }
+    await setDoc(doc(db, reg('banned')), { userName: 'banned', blocked: true });
+    await setDoc(doc(db, settings('banned')), { userName: 'banned' });
+    await setDoc(doc(db, payout('anna', 'fromAdmin')), { ...okPayout, by: 'admin' });
+  });
+});
+
+describe('без входу', () => {
+  it('нічого не читає і не пише', async () => {
+    await assertFails(getDocs(collection(anon(), `${ROOT}/public/data/users`)));
+    await assertFails(getDoc(doc(anon(), settings('anna'))));
+    await assertFails(getDocs(collection(anon(), `${ROOT}/users/anna/shifts`)));
+    await assertFails(setDoc(doc(anon(), shift('anna')), okShift));
+  });
+});
+
+describe('бариста', () => {
+  it('працює зі своїми даними', async () => {
+    const db = as('anna');
+    await assertSucceeds(getDoc(doc(db, settings('anna'))));
+    await assertSucceeds(setDoc(doc(db, settings('anna')), { baseRate: 1400 }, { merge: true }));
+    await assertSucceeds(getDocs(collection(db, `${ROOT}/users/anna/shifts`)));
+    await assertSucceeds(setDoc(doc(db, shift('anna', '2026-12-02')), okShift));
+    await assertSucceeds(deleteDoc(doc(db, shift('anna'))));
+    await assertSucceeds(setDoc(doc(db, reg('anna')), { userName: 'Анна' }, { merge: true }));
+  });
+  it('може зареєструватися', async () => {
+    const db = as('new');
+    await assertSucceeds(getDoc(doc(db, settings('new'))));
+    await assertSucceeds(setDoc(doc(db, settings('new')), { userName: 'Нова', baseRate: 1330 }));
+    await assertSucceeds(setDoc(doc(db, reg('new')), { userName: 'Нова' }, { merge: true }));
+  });
+  it('не бачить і не змінює чужого', async () => {
+    const db = as('anna');
+    await assertFails(getDocs(collection(db, `${ROOT}/public/data/users`)));
+    await assertFails(getDoc(doc(db, reg('bohdan'))));
+    await assertFails(getDoc(doc(db, settings('bohdan'))));
+    await assertFails(getDoc(doc(db, shift('bohdan'))));
+    await assertFails(setDoc(doc(db, shift('bohdan')), okShift));
+    await assertFails(setDoc(doc(db, reg('bohdan')), { blocked: true }, { merge: true }));
+  });
+  it('не може призначити себе адміном', async () => {
+    await assertFails(setDoc(doc(as('anna'), `${ROOT}/admins/anna`), { a: 1 }));
+    await assertFails(getDocs(collection(as('anna'), `${ROOT}/admins`)));
+  });
+  it('не може записати хибні дані', async () => {
+    const db = as('anna');
+    await assertFails(setDoc(doc(db, shift('anna')), { ...okShift, revenue: -1 }));
+    await assertFails(setDoc(doc(db, shift('anna')), { ...okShift, type: 'hack' }));
+    await assertFails(setDoc(doc(db, shift('anna')), { ...okShift, extra: 1 }));
+    await assertFails(setDoc(doc(db, shift('anna', 'abc')), okShift));
+    await assertFails(setDoc(doc(db, settings('anna')), { baseRate: -5 }, { merge: true }));
+  });
+  it('веде лише власні записи виплат', async () => {
+    const db = as('anna');
+    await assertSucceeds(setDoc(doc(db, payout('anna')), okPayout));
+    await assertSucceeds(deleteDoc(doc(db, payout('anna'))));
+    await assertFails(setDoc(doc(db, payout('anna', 'x')), { ...okPayout, by: 'admin' }));
+    await assertFails(deleteDoc(doc(db, payout('anna', 'fromAdmin'))));
+  });
+});
+
+describe('заблокований', () => {
+  it('бачить лише свій статус і не може його зняти', async () => {
+    const db = as('banned');
+    await assertSucceeds(getDoc(doc(db, reg('banned'))));
+    await assertFails(setDoc(doc(db, reg('banned')), { blocked: false }, { merge: true }));
+    await assertFails(setDoc(doc(db, reg('banned')), { userName: 'x' }));
+    await assertFails(deleteDoc(doc(db, reg('banned'))));
+    await assertFails(getDoc(doc(db, settings('banned'))));
+    await assertFails(setDoc(doc(db, shift('banned')), okShift));
+  });
+});
+
+describe('адмін', () => {
+  it('бачить усіх, блокує, редагує зміни та виплати', async () => {
+    const db = as('boss');
+    await assertSucceeds(getDoc(doc(db, `${ROOT}/admins/boss`)));
+    await assertSucceeds(getDocs(collection(db, `${ROOT}/public/data/users`)));
+    await assertSucceeds(getDocs(collection(db, `${ROOT}/users/anna/shifts`)));
+    await assertSucceeds(setDoc(doc(db, reg('anna')), { blocked: true }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db, shift('bohdan')), okShift));
+    await assertSucceeds(setDoc(doc(db, settings('bohdan')), { baseRate: 1500 }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db, payout('anna', 'y')), { ...okPayout, by: 'admin' }));
+    await assertSucceeds(deleteDoc(doc(db, payout('anna', 'fromAdmin'))));
+  });
+});

@@ -1,1 +1,16 @@
-{ "name": "BaristaFlow — Графік та Зарплата", "short_name": "BaristaFlow", "description": "Зручний графік 2/2, підрахунок каси, зарплати та АІ-помічник для баристи.", "start_url": "/", "display": "standalone", "background_color": "#121110", "theme_color": "#c07a45", "orientation": "portrait", "icons": [ { "src": "https://cdn-icons-png.flaticon.com/512/924/924514.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }
+{
+  "name": "BaristaFlow: графік і зарплата",
+  "short_name": "BaristaFlow",
+  "description": "Графік змін, каса, чайові та зарплата баристи.",
+  "lang": "uk",
+  "id": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#13100e",
+  "theme_color": "#13100e",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
