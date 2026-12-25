@@ -1,4 +1,4 @@
-import { askModel, CHECK_QUESTION, checkLimit, HttpError, readBody, verifyUser } from '../server/assistant.js';
+import { askModel, checkLimit, CHECKS, HttpError, readBody, verifyUser } from '../server/assistant.js';
 
 export const maxDuration = 60;
 
@@ -24,12 +24,14 @@ export async function POST(request) {
   }
 }
 
-// Перевірка, чи ШІ підключено: одне стале запитання, відповідь кешується на добу.
+// Перевірка, чи ШІ підключено: лише сталі запитання (?check=0…3), відповідь кешується на добу.
 export async function GET(request) {
-  if (new URL(request.url).search) return json({ error: 'empty' }, 400);
+  const { search } = new URL(request.url);
+  const check = search ? CHECKS[/^\?check=(\d)$/.exec(search)?.[1]] : CHECKS[0];
+  if (!check) return json({ error: 'empty' }, 400);
   try {
-    const { text, model } = await askModel({ messages: [{ role: 'user', text: CHECK_QUESTION }], facts: '' });
-    return json({ ok: true, model, question: CHECK_QUESTION, text }, 200, 'public, s-maxage=86400');
+    const { text, model } = await askModel({ messages: [{ role: 'user', text: check.question }], facts: check.facts || '' });
+    return json({ ok: true, model, question: check.question, text }, 200, 'public, s-maxage=86400');
   } catch (err) {
     return fail(err);
   }

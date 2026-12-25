@@ -4,8 +4,16 @@ import { PERSONA } from './prompt.js';
 
 // Від кращої до найдоступнішої: у кожної моделі свій безкоштовний денний ліміт.
 const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const HEDGE = 6000;
+const TIMEOUT = 35_000;
 const LIMITS = { minute: 8, day: 80 };
-export const CHECK_QUESTION = 'Як приготувати матча лате на 300 мл?';
+// Сталі запитання для перевірки, чи ШІ живий. Дані в останньому вигадані.
+export const CHECKS = [
+  { question: 'Як приготувати матча лате на 300 мл?' },
+  { question: 'Еспресо кислить: 18 г, вихід 40 г за 19 секунд. Що робити?' },
+  { question: 'Придумай зимовий авторський напій для меню кавʼярні' },
+  { question: 'Скільки я заробив цього місяця і з чого це складається?', facts: 'Сьогодні 2026-12-25. Суми в гривнях.\nУмови: ставка 1330 за зміну, бонус від каси.\n2026-12: зароблено 14300, ставка 13300, від каси 1000, каса 200000, чайові 900, змін 10, попереду змін 3.' },
+];
 
 const project = firebaseConfig.projectId;
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
@@ -57,32 +65,46 @@ export async function askModel({ messages, facts }, { key = process.env.GEMINI_A
     contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
     generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } },
   });
-  const deadline = Date.now() + 40_000;
-  let last = 'ai_down';
-  for (const model of MODELS) {
-    const left = deadline - Date.now();
-    if (left < 2000) break;
+  const body = { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key.trim() }, body: payload };
+  const stop = new AbortController();
+  const ask = async (model) => {
+    const started = Date.now();
     try {
-      const res = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key.trim() },
-        body: payload,
-        signal: AbortSignal.timeout(Math.min(left, 20_000)),
-      });
+      const res = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { ...body, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(TIMEOUT)]) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const reason = data.error?.message || '';
-        console.error('Gemini', model, res.status, data.error?.status);
+        console.error('Gemini', model, res.status, data.error?.status, Date.now() - started);
         if (res.status === 401 || res.status === 403 || /api key/i.test(reason)) throw new HttpError(503, 'bad_key');
-        last = res.status === 429 ? 'ai_limit' : 'ai_down';
-        continue;
+        throw new HttpError(503, res.status === 429 ? 'ai_limit' : 'ai_down');
       }
       const text = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
-      if (text) return { text, model };
+      if (!text) throw new HttpError(503, 'ai_down');
+      return { text, model };
     } catch (err) {
       if (err instanceof HttpError) throw err;
-      console.error('Gemini', model, err.name);
+      if (!stop.signal.aborted) console.error('Gemini', model, err.name, Date.now() - started);
+      throw new HttpError(503, 'ai_down');
     }
-  }
-  throw new HttpError(503, last);
+  };
+  // Модель мовчить кілька секунд, то паралельно питаємо наступну й беремо першу відповідь.
+  return new Promise((resolve, reject) => {
+    let next = 0;
+    let running = 0;
+    let timer;
+    const finish = (done, value) => { clearTimeout(timer); stop.abort(); done(value); };
+    const start = () => {
+      clearTimeout(timer);
+      if (next >= MODELS.length) return;
+      running += 1;
+      const model = MODELS[next++];
+      timer = setTimeout(start, HEDGE);
+      ask(model).then((answer) => finish(resolve, answer), (err) => {
+        running -= 1;
+        if (err.code === 'bad_key' || (next >= MODELS.length && !running)) finish(reject, err);
+        else start();
+      });
+    };
+    start();
+  });
 }

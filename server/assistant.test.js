@@ -38,6 +38,19 @@ describe('запит до ШІ', () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply(429, {})).mockResolvedValueOnce(good);
     expect((await ask(fetcher)).model).toBe('gemini-3.6-flash');
   });
+  it('якщо модель мовчить, відповідає наступна', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(good);
+    const answer = ask(fetcher);
+    await vi.advanceTimersByTimeAsync(6000);
+    vi.useRealTimers();
+    expect((await answer).model).toBe('gemini-3.6-flash');
+  });
+  it('коли відмовили всі, каже причину', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(429, {}));
+    await expect(ask(fetcher)).rejects.toMatchObject({ code: 'ai_limit' });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
   it('поганий ключ не перебирає моделі', async () => {
     const fetcher = vi.fn().mockResolvedValue(reply(400, { error: { message: 'API key not valid' } }));
     await expect(ask(fetcher)).rejects.toMatchObject({ code: 'bad_key' });
