@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { LogOut, Palette, Shield, ShieldCheck, User } from 'lucide-react';
-import { LANGS, t } from '../lib/i18n.js';
+import { t } from '../lib/i18n.js';
 import { pickTerms, toNumber } from '../lib/payroll.js';
 import { seasonOf } from '../lib/themes.js';
+import LangPicker from '../components/LangPicker.jsx';
 import LookPicker from '../components/LookPicker.jsx';
 import { PayTermsForm } from '../components/TermsForm.jsx';
-import { Field, MoneyInput, Segmented, Sheet, useToast } from '../components/ui.jsx';
+import { Field, MoneyInput, Sheet, useToast } from '../components/ui.jsx';
 
 function ProfileForm({ settings, onSave }) {
   const [f, setF] = useState({
@@ -33,7 +34,7 @@ function ProfileForm({ settings, onSave }) {
 export function LookSettings({ look, lang, today, onLook, onLang }) {
   return (
     <div className="space-y-6">
-      <div><p className="mb-2 font-medium">{t('Мова')}</p><Segmented label={t('Мова')} options={LANGS} value={lang} onChange={onLang} /></div>
+      <div><p className="mb-2 font-medium">{t('Мова')}</p><LangPicker value={lang} onChange={onLang} /></div>
       <LookPicker look={look} seasonPalette={look.season || seasonOf(today)} onChange={onLook} />
     </div>
   );

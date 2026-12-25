@@ -13,10 +13,44 @@ const NAMES = {
     week: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'],
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
   },
+  pl: {
+    months: ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'],
+    monthsOf: ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'],
+    week: ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'],
+    days: ['poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela'],
+  },
+  de: {
+    months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+    monthsOf: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+    week: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
+    days: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
+    day: (d, m) => `${d}. ${m}`,
+  },
+  cs: {
+    months: ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'],
+    monthsOf: ['ledna', 'února', 'března', 'dubna', 'května', 'června', 'července', 'srpna', 'září', 'října', 'listopadu', 'prosince'],
+    week: ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'],
+    days: ['pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle'],
+    short: ['Led', 'Úno', 'Bře', 'Dub', 'Kvě', 'Čvn', 'Čvc', 'Srp', 'Zář', 'Říj', 'Lis', 'Pro'],
+    day: (d, m) => `${d}. ${m}`,
+  },
+  es: {
+    months: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
+    monthsOf: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
+    week: ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'],
+    days: ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'],
+    day: (d, m) => `${d} de ${m}`,
+  },
+  it: {
+    months: ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'],
+    monthsOf: ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'],
+    week: ['Lu', 'Ma', 'Me', 'Gi', 'Ve', 'Sa', 'Do'],
+    days: ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'],
+  },
 };
 const names = () => NAMES[getLang()];
 export const weekdays = () => names().week;
-export const monthShort = (month) => names().months[Number(month.slice(5)) - 1].slice(0, 3);
+export const monthShort = (month) => (names().short || names().months)[Number(month.slice(5)) - 1].slice(0, 3);
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -54,7 +88,8 @@ export function monthLabel(month) {
 }
 export function dayLabel(key) {
   const d = parseKey(key);
-  return `${d.getDate()} ${names().monthsOf[d.getMonth()]}`;
+  const { day = (n, m) => `${n} ${m}`, monthsOf } = names();
+  return day(d.getDate(), monthsOf[d.getMonth()]);
 }
 export function weekdayFull(key) {
   return names().days[(parseKey(key).getDay() + 6) % 7];
@@ -74,4 +109,13 @@ export function plural(n, one, few, many) {
   if (b >= 2 && b <= 4) return few;
   return many;
 }
-export const shiftsWord = (n) => (getLang() === 'en' ? `${n} ${n === 1 ? 'shift' : 'shifts'}` : `${n} ${plural(n, 'зміна', 'зміни', 'змін')}`);
+const SHIFTS = {
+  uk: (n) => plural(n, 'зміна', 'зміни', 'змін'),
+  en: (n) => (n === 1 ? 'shift' : 'shifts'),
+  pl: (n) => (n === 1 ? 'zmiana' : n % 10 === 1 ? 'zmian' : plural(n, '', 'zmiany', 'zmian')),
+  de: (n) => (n === 1 ? 'Schicht' : 'Schichten'),
+  cs: (n) => (n === 1 ? 'směna' : n >= 2 && n <= 4 ? 'směny' : 'směn'),
+  es: (n) => (n === 1 ? 'turno' : 'turnos'),
+  it: (n) => (n === 1 ? 'turno' : 'turni'),
+};
+export const shiftsWord = (n) => `${n} ${SHIFTS[getLang()](n)}`;

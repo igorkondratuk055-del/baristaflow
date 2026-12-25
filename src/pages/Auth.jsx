@@ -96,9 +96,9 @@ export default function Auth({ today, lang, onLang }) {
         </form>
         <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4 text-xs text-dim">
           <span className="flex items-center gap-1.5"><ShieldCheck className="size-4 text-good" /> by NuBase_3D</span>
-          <span role="radiogroup" aria-label={t('Мова')} className="flex">
-            {LANGS.map((l) => <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} aria-label={l.label} onClick={() => onLang(l.id)} className={`min-h-10 px-2.5 font-semibold ${lang === l.id ? 'text-accent-ink' : 'hover:text-ink'}`}>{l.short}</button>)}
-          </span>
+          <select aria-label={t('Мова')} value={lang} onChange={(e) => onLang(e.target.value)} className="min-h-10 rounded-xl border border-line bg-sunken px-2.5 font-semibold text-ink">
+            {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+          </select>
         </div>
       </div>
     </main>

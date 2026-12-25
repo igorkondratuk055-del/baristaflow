@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildContext, localAnswer, moneyFacts } from './assistant.js';
+import { buildContext, localAnswer, moneyFacts, SUGGESTIONS } from './assistant.js';
+import { LANGS, loadLang, setLang, t } from './i18n.js';
 import { DEFAULT_TERMS } from './payroll.js';
 
 const settings = { ...DEFAULT_TERMS, userName: 'Секретне Імʼя', email: 'x@y.z', phone: '+380', coffeeShopName: 'Заклад', anchorDate: '2026-12-01', workStartDate: '2026-12-01' };
@@ -34,5 +35,21 @@ describe('що бачить ШІ', () => {
   });
   it('ніколи не отримує особистих даних', () => {
     for (const secret of ['Секретне', 'x@y.z', '+380', 'Заклад']) expect(facts('моя зарплата')).not.toContain(secret);
+  });
+});
+
+describe('запитання іншими мовами', () => {
+  it.each(LANGS.map((l) => l.id))('%s: готові запитання отримують правильну відповідь', async (id) => {
+    setLang(await loadLang(id));
+    const [matcha, sour, winter, earned, goal] = SUGGESTIONS.map((q) => t(q));
+    const facts = (text) => moneyFacts([{ role: 'user', text }], ctx);
+    try {
+      expect(localAnswer(matcha, ctx)).toContain('70–80 °C');
+      expect(localAnswer(sour, ctx)).toContain('92–94 °C');
+      expect(localAnswer(earned, ctx)).toBe(localAnswer(id === 'uk' ? 'зарплата' : 'зарплата скільки', ctx));
+      expect(localAnswer(goal, ctx)).toMatch(/30.?000/);
+      for (const q of [matcha, sour, winter]) expect(facts(q), q).toBe('');
+      for (const q of [earned, goal]) expect(facts(q), q).not.toBe('');
+    } finally { setLang('uk'); }
   });
 });

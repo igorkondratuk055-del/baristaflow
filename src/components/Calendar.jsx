@@ -33,13 +33,13 @@ export default function Calendar({ month, settings, shifts, today, onPick }) {
               onClick={() => onPick(key)}
               aria-label={`${dayLabel(key)}, ${status}`}
               aria-current={isToday ? 'date' : undefined}
-              className={`flex min-h-[4.25rem] min-w-0 flex-col justify-between rounded-2xl border p-1.5 text-left transition hover:scale-[1.02] active:scale-[0.98] sm:min-h-[5.25rem] sm:p-2 ${look} ${isToday ? 'ring-2 ring-accent' : ''}`}
+              className={`flex min-h-[4.25rem] min-w-0 flex-col justify-between rounded-2xl border px-0.5 py-1.5 text-left transition hover:scale-[1.02] active:scale-[0.98] sm:min-h-[5.25rem] sm:p-2 ${look} ${isToday ? 'ring-2 ring-accent' : ''}`}
             >
-              <span className={`flex items-center justify-between text-xs font-bold sm:text-sm ${isToday ? 'text-accent-ink' : ''}`}>
+              <span className={`flex items-center justify-between px-1 text-xs font-bold sm:px-0 sm:text-sm ${isToday ? 'text-accent-ink' : ''}`}>
                 {number}
                 {d.type === 'extra' && <span className="rounded bg-tips/20 px-1 text-[0.625rem] text-tips">+</span>}
               </span>
-              <span className="min-w-0 text-[0.625rem] leading-tight sm:text-xs">
+              <span className="min-w-0 text-center text-[0.625rem] leading-tight tracking-tight sm:text-left sm:text-xs sm:tracking-normal">
                 {off ? <span className="opacity-80">{t('Вих')}</span>
                   : d.revenue > 0 ? <><b className="block truncate text-good">{short(d.total)}<span className="hidden sm:inline"> ₴</span></b><span className="hidden truncate text-[0.625rem] text-dim sm:block">{t('Каса: {0}', short(d.revenue))}</span></>
                     : needsRevenue ? <span className="text-warn">{t('каса?')}</span> : <span>{t('Зміна')}</span>}

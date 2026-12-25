@@ -1,5 +1,5 @@
 import { addDays, diffDays, monthOf, monthRange } from './dates.js';
-import { getLang, L, t } from './i18n.js';
+import { getLang, getLocale, L, t } from './i18n.js';
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -12,7 +12,8 @@ export function toNumber(value) {
 export function uah(amount) {
   const n = round2(amount || 0);
   const whole = Number.isInteger(n);
-  return `${new Intl.NumberFormat(getLang() === 'en' ? 'en-US' : 'uk-UA', {
+  return `${new Intl.NumberFormat(getLocale(), {
+    useGrouping: 'always',
     minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(n)} ₴`;

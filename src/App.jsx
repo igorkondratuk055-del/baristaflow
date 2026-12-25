@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
 import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
@@ -6,9 +6,10 @@ import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
 import { monthOf, toKey } from './lib/dates.js';
-import { getLang, L, LANGS, setLang, t } from './lib/i18n.js';
+import { L, LANGS, loadLang, setLang, t } from './lib/i18n.js';
 import { resolveLook } from './lib/themes.js';
 import { SeasonBackdrop } from './components/Season.jsx';
+import LangPicker from './components/LangPicker.jsx';
 import { Sheet, ToastProvider, useToast } from './components/ui.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
@@ -143,11 +144,10 @@ function Main({ user, look, setLook, lang, onLang }) {
   const prefs = {
     look, lang,
     onLook: (patch) => { setLook(patch); actions.saveSettings({ theme: look.theme, seasonOverride: look.choice, ...patch }); },
-    onLang: (next) => { onLang(next); actions.saveSettings({ lang: next }); },
+    onLang: async (next) => { if (await onLang(next)) actions.saveSettings({ lang: next }); },
   };
-  const other = LANGS[(LANGS.findIndex((l) => l.id === lang) + 1) % LANGS.length];
   const quick = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-sunken text-xs font-semibold hover:border-accent';
-  const langButton = (extra) => <button type="button" className={`${quick} ${extra}`} aria-label={other.label} title={other.label} onClick={() => prefs.onLang(other.id)}>{other.short}</button>;
+  const langButton = (extra) => <button type="button" className={`${quick} ${extra}`} aria-label={t('Мова')} title={t('Мова')} onClick={() => setSheet('lang')}>{LANGS.find((l) => l.id === lang).short}</button>;
   const logo = <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent shadow-md"><Coffee className="size-5" /></span>;
 
   return (
@@ -173,7 +173,7 @@ function Main({ user, look, setLook, lang, onLang }) {
           </div>
           <div className="flex items-center justify-between pt-1 text-xs text-dim">
             <span>by NuBase_3D</span>
-            <a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 hover:text-accent-ink"><Heart className="size-3" /> {t('Підтримати')}</a>
+            <a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-3.5 font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a>
           </div>
         </div>
       </nav>
@@ -200,7 +200,7 @@ function Main({ user, look, setLook, lang, onLang }) {
             {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
             {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
           </Suspense>
-          {active === 'settings' && <p className="mt-5 flex items-center justify-center gap-4 text-xs text-dim md:hidden"><span>by NuBase_3D</span><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1"><Heart className="size-3" /> {t('Підтримати')}</a></p>}
+          {active === 'settings' && <p className="mt-5 flex items-center justify-center gap-4 text-xs text-dim md:hidden"><span>by NuBase_3D</span><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a></p>}
         </main>
       </div>
 
@@ -212,6 +212,7 @@ function Main({ user, look, setLook, lang, onLang }) {
         ))}
       </nav>
 
+      {sheet === 'lang' && <Sheet title={t('Мова')} onClose={() => setSheet(null)}><LangPicker value={lang} onChange={(next) => { setSheet(null); prefs.onLang(next); }} /></Sheet>}
       {sheet === 'look' && <Sheet title={t('Оформлення та мова')} onClose={() => setSheet(null)}><LookSettings {...prefs} today={today} /></Sheet>}
       {sheet === 'install' && (
         <Sheet title={t('На телефон як додаток')} onClose={() => setSheet(null)}>
@@ -243,14 +244,25 @@ function Main({ user, look, setLook, lang, onLang }) {
 }
 
 export default function App() {
-  const [lang, setLangState] = useState(() => localStorage.getItem('bf:lang') || 'uk');
-  setLang(lang); // t() читає мову під час показу, тож ставимо її до дочірніх компонентів
-  const onLang = useCallback((next) => {
-    setLang(next);
-    localStorage.setItem('bf:lang', getLang());
-    setLangState(getLang());
+  const [lang, setLangState] = useState(null); // null, доки вантажиться словник
+  setLang(lang || 'uk'); // t() читає мову під час показу, тож ставимо її до дочірніх компонентів
+  const wanted = useRef(null);
+  const onLang = useCallback(async (next) => {
+    wanted.current = next;
+    try {
+      const id = await loadLang(next);
+      if (wanted.current !== next) return false;
+      setLang(id);
+      localStorage.setItem('bf:lang', id);
+      setLangState(id);
+      return true;
+    } catch {
+      setLangState((now) => now || 'uk'); // без інтернету словник міг не завантажитися, вибір лишається
+      return false;
+    }
   }, []);
-  useEffect(() => { document.documentElement.lang = lang; auth.languageCode = lang; }, [lang]);
+  useEffect(() => { onLang(localStorage.getItem('bf:lang') || 'uk'); }, [onLang]);
+  useEffect(() => { if (lang) document.documentElement.lang = lang; auth.languageCode = lang || 'uk'; }, [lang]);
   const [user, setUser] = useState(undefined);
   const today = useToday();
   const [picked, setPicked] = useState(() => ({ theme: localStorage.getItem('bf:theme') || 'season', seasonOverride: localStorage.getItem('bf:season') || 'auto' }));
@@ -270,7 +282,7 @@ export default function App() {
   return (
     <ToastProvider>
       <SeasonBackdrop season={look.season} />
-      {user === undefined ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : <Auth today={today} lang={lang} onLang={onLang} />}
+      {user === undefined || !lang ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : <Auth today={today} lang={lang} onLang={onLang} />}
     </ToastProvider>
   );
 }

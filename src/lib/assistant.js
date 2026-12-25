@@ -1,5 +1,5 @@
 import { addDays, dayLabel, monthLabel, monthOf, shiftMonth, shiftsWord, weekdayFull } from './dates.js';
-import { L, t } from './i18n.js';
+import { getLang, L, t } from './i18n.js';
 import { avgRevenue, calcBonus, dayInfo, forecast, goalPlan, nextTier, pct, settle, summarizeMonth, termsAt, toNumber, uah } from './payroll.js';
 
 export const SUGGESTIONS = [
@@ -85,7 +85,7 @@ const COFFEE = [
 ];
 
 function moneyIn(text) {
-  const m = text.match(/(\d[\d\s]*(?:[.,]\d+)?)\s*(тис|к(?![а-яіїєґ])|k)?/i);
+  const m = text.match(/(\d[\d\s]*(?:[.,]\d+)?)\s*(тис|к(?![а-яіїєґ])|k(?![a-z]))?/i);
   if (!m) return 0;
   return toNumber(m[1]) * (m[2] ? 1000 : 1);
 }
@@ -108,7 +108,18 @@ function goalText(goal, c) {
 
 const owed = (label, m) => `${label}: ${t('до виплати {0}, уже виплачено {1}, {2}.', uah(m.due), uah(m.paid), m.left >= 0 ? t('залишилось {0}', uah(m.left)) : t('переплата {0}', uah(-m.left)))}`;
 
-const plain = (text) => text.toLowerCase().replace(/[’ʼ`]/g, "'");
+// Правила нижче знають українську й англійську. Для решти мов додаємо до запитання українське слово-відповідник.
+const WORDS = {
+  pl: [[/wyjść na|osiągnąć|\bcel\b/, 'вийти на'], [/zarob|zarab|wypłat|pensj/, 'зарплата'], [/zaliczk|dług|zostało do|wypłacon/, 'аванс'], [/utarg/, 'каса'], [/woln[eya]|odpocz/, 'вихідні'], [/grafik|najbliższ\w* zmian|pracuję/, 'графік'], [/napiw/, 'чайові'], [/prognoz/, 'прогноз'], [/poprzedni|zeszł/, 'минулий'], [/stawk/, 'ставка'], [/\bile\b/, 'скільки'], [/kwaśn/, 'кисле'], [/gorzk/, 'гірке'], [/miele|młyn/, 'помел'], [/mlek|piank/, 'молоко'], [/czyszcz|zamknięci|sprząta/, 'чистка'], [/gość|gości|klient/, 'гість'], [/filtr|przelew/, 'фільтр'], [/mokk|mokka/, 'мокко']],
+  de: [[/\bziel\b|zu erreichen|auf .*komm/, 'вийти на'], [/verdien|\blohn|gehalt/, 'зарплата'], [/vorschuss|schuld|auszahl/, 'аванс'], [/umsatz/, 'каса'], [/\bfrei|freie/, 'вихідні'], [/\bplan\b|(nächste|meine)\w* schicht|arbeite ich/, 'графік'], [/trinkgeld/, 'чайові'], [/prognose/, 'прогноз'], [/letzten? monat|vorigen/, 'минулий'], [/grundlohn/, 'ставка'], [/wie viel/, 'скільки'], [/sauer/, 'кисле'], [/bitter/, 'гірке'], [/mahl|mühle/, 'помел'], [/milch|schaum/, 'молоко'], [/reinig|schichtende|putz/, 'чистка'], [/gast|gäste|kunde/, 'гість'], [/kakao/, 'какао'], [/mokka/, 'мокко']],
+  cs: [[/\bcíl|dostal|dosáhn/, 'вийти на'], [/vyděl|výplat|\bplat/, 'зарплата'], [/záloh|dluh|vyplacen/, 'аванс'], [/tržb/, 'каса'], [/voln[oa]/, 'вихідні'], [/rozvrh|(další|příští|moje|nejbližší) směn|pracuji/, 'графік'], [/spropit/, 'чайові'], [/prognóz/, 'прогноз'], [/minul/, 'минулий'], [/sazb/, 'ставка'], [/kolik/, 'скільки'], [/kysel/, 'кисле'], [/hořk/, 'гірке'], [/mlet|mlýn/, 'помел'], [/mlék|pěn/, 'молоко'], [/čišt|čist|zavír|úklid/, 'чистка'], [/\bhost|zákazn/, 'гість'], [/filtr/, 'фільтр'], [/kakao/, 'какао']],
+  es: [[/objetivo|llegar a/, 'вийти на'], [/ganad|gano|sueldo|salario/, 'зарплата'], [/anticipo|me deben|pagad/, 'аванс'], [/\bcaja\b/, 'каса'], [/días? libres?|descans/, 'вихідні'], [/horario|(próximo|siguiente|mi)s? turno|cuándo trabajo/, 'графік'], [/propina/, 'чайові'], [/previsi/, 'прогноз'], [/mes pasado|anterior/, 'минулий'], [/tarifa/, 'ставка'], [/cuánto/, 'скільки'], [/ácid/, 'кисле'], [/amarg/, 'гірке'], [/molienda|molino|moler/, 'помел'], [/leche|espuma/, 'молоко'], [/limpi|cierre|cerrar/, 'чистка'], [/cliente/, 'гість'], [/filtro/, 'фільтр'], [/cacao/, 'какао'], [/\bmoca/, 'мокко']],
+  it: [[/obiettivo|arrivare a/, 'вийти на'], [/guadagn|stipendio/, 'зарплата'], [/anticip|mi devono|pagat/, 'аванс'], [/incass/, 'каса'], [/giorni? liber|ripos/, 'вихідні'], [/orario|(prossim[oi]|mi[eo]i?) turn|quando lavoro/, 'графік'], [/\bmanc[ei]\b/, 'чайові'], [/prevision/, 'прогноз'], [/mese scorso|passato/, 'минулий'], [/\bpaga\b/, 'ставка'], [/quanto/, 'скільки'], [/acid/, 'кисле'], [/amar[oa]/, 'гірке'], [/macin/, 'помел'], [/\blatte (freddo|montat)|montare|schiuma/, 'молоко'], [/puli|chiusura|chiudere/, 'чистка'], [/client/, 'гість'], [/filtro/, 'фільтр'], [/cacao/, 'какао']],
+};
+const plain = (text) => {
+  const q = text.toLowerCase().replace(/[’ʼ`]/g, "'");
+  return [q, ...(WORDS[getLang()] || []).filter(([re]) => re.test(q)).map(([, word]) => word)].join(' ');
+};
 
 // Точний розрахунок за записами баристи або null, якщо питання не про гроші й графік.
 function moneyAnswer(text, c) {

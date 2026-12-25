@@ -4,7 +4,7 @@ import { Ban, Download, LogOut, Mail, Phone, RefreshCw, Search, Shield, Trending
 import { paths } from '../firebase.js';
 import { makeActions, useUserData } from '../useUserData.js';
 import { dayLabel, monthLabel, monthOf, monthRange, shiftsWord, toKey } from '../lib/dates.js';
-import { L, t } from '../lib/i18n.js';
+import { getLang, L, t } from '../lib/i18n.js';
 import { DEFAULT_TERMS, settle, summarizeMonth, termsAt, toCsv, uah } from '../lib/payroll.js';
 import { termsText } from '../lib/assistant.js';
 import Calendar from '../components/Calendar.jsx';
@@ -155,7 +155,7 @@ export default function Admin({ user, today, onExit }) {
       if (sort === 'shifts') return (b.sum?.worked.length || 0) - (a.sum?.worked.length || 0);
       if (sort === 'left') return (b.money?.left || 0) - (a.money?.left || 0);
       if (sort === 'revenue') return (b.sum?.revenue || 0) - (a.sum?.revenue || 0);
-      return (a.userName || '').localeCompare(b.userName || '', 'uk');
+      return (a.userName || '').localeCompare(b.userName || '', getLang());
     });
 
   const exportCsv = () => downloadCsv(`baristaflow-${month}.csv`, toCsv([
