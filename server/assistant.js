@@ -2,9 +2,9 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { firebaseConfig } from '../src/config.js';
 import { PERSONA } from './prompt.js';
 
-// Від кращої до найдоступнішої: у кожної моделі свій безкоштовний денний ліміт.
-const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
-const HEDGE = 6000;
+// Спершу найкраща, другою найшвидша. У кожної свій безкоштовний денний ліміт.
+const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+const HEDGE = 3500;
 const TIMEOUT = 35_000;
 const LIMITS = { minute: 8, day: 80 };
 // Сталі запитання для перевірки, чи ШІ живий. Дані в останньому вигадані.

@@ -36,15 +36,15 @@ describe('запит до ШІ', () => {
   it('повертає відповідь без внутрішніх думок', async () => expect((await ask(async () => good)).text).toBe('Матча готова'));
   it('на вичерпаному ліміті бере наступну модель', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply(429, {})).mockResolvedValueOnce(good);
-    expect((await ask(fetcher)).model).toBe('gemini-3.6-flash');
+    expect((await ask(fetcher)).model).toBe('gemini-3.5-flash-lite');
   });
   it('якщо модель мовчить, відповідає наступна', async () => {
     vi.useFakeTimers();
     const fetcher = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(good);
     const answer = ask(fetcher);
-    await vi.advanceTimersByTimeAsync(6000);
+    await vi.advanceTimersByTimeAsync(3500);
     vi.useRealTimers();
-    expect((await answer).model).toBe('gemini-3.6-flash');
+    expect((await answer).model).toBe('gemini-3.5-flash-lite');
   });
   it('коли відмовили всі, каже причину', async () => {
     const fetcher = vi.fn().mockImplementation(async () => reply(429, {}));
