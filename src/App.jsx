@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
 import { Ban, Calculator, CalendarDays, Coffee, MessageCircle, Settings, Wallet, WifiOff } from 'lucide-react';
-import { allSynced, appCheckReady, auth, leaving, logoutAndWipe, paths } from './firebase.js';
+import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
 import { monthOf, toKey } from './lib/dates.js';
 import { resolveLook } from './lib/themes.js';
@@ -199,14 +199,7 @@ export default function App() {
     localStorage.setItem('bf:season', look.choice);
   }, [look]);
 
-  useEffect(() => {
-    let stop = () => {};
-    let live = true;
-    appCheckReady.catch((err) => console.warn('App Check:', err.message)).then(() => {
-      if (live) stop = onAuthStateChanged(auth, (next) => setUser(leaving.now ? undefined : next));
-    });
-    return () => { live = false; stop(); };
-  }, []);
+  useEffect(() => onAuthStateChanged(auth, (next) => setUser(leaving.now ? undefined : next)), []);
 
   return (
     <ToastProvider>

@@ -25,16 +25,17 @@ Firebase Console → Firestore Database → Rules. Замініть усе вм�
 
 Щоб забрати права, видаліть документ. Із застосунку змінити список неможливо.
 
-## 3. Увімкнути Gemini в помічнику (за бажанням)
-Без цього помічник рахує зарплату й відповідає на типові питання про каву сам.
-З Gemini він розуміє довільні запитання.
+## 3. Підключити ШІ-помічника (Gemini)
+Ключ живе лише на сервері Vercel. У код чи на GitHub його не вставляйте ніколи.
 
-1. Видаліть старий ключ Gemini в Google AI Studio: він був у коді сайту.
-2. Firebase Console → AI Services → AI Logic → Get started → Gemini Developer API.
-3. Security → App Check → зареєструйте вебзастосунок із reCAPTCHA Enterprise.
-   Інструкція: https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider
-4. Вставте отриманий site key у `src/config.js`, поле `RECAPTCHA_SITE_KEY`.
-   Цей ключ публічний. Ключ Gemini в код не вставляйте ніколи.
+1. https://aistudio.google.com/apikey: видаліть старі ключі, створіть новий.
+2. Vercel → проєкт `baristaflow` → Settings → Environment Variables:
+   назва `GEMINI_API_KEY`, значення: новий ключ. Save.
+3. Deployments → останній → Redeploy.
+
+Перевірка: https://baristaflow-flame.vercel.app/api/assistant має показати рецепт матчі.
+`not_connected`: ключа немає або не було Redeploy. `bad_key`: ключ неправильний.
+Локально (`npm run dev`) сервера помічника немає, тож відповідає вбудована пам'ять.
 
 ## 4. Опублікувати
 Сайт на Vercel оновлюється сам після кожної зміни в гілці `main` на GitHub.

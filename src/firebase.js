@@ -11,22 +11,11 @@ import {
   terminate,
   waitForPendingWrites,
 } from 'firebase/firestore';
-import { APP_ID, firebaseConfig, RECAPTCHA_SITE_KEY, USE_EMULATORS } from './config.js';
+import { APP_ID, firebaseConfig, USE_EMULATORS } from './config.js';
 
 export const app = initializeApp(
   USE_EMULATORS ? { ...firebaseConfig, projectId: 'demo-baristaflow' } : firebaseConfig
 );
-
-// App Check має стартувати до першого запиту до бази.
-export const appCheckReady =
-  RECAPTCHA_SITE_KEY && !USE_EMULATORS
-    ? import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaEnterpriseProvider }) =>
-        initializeAppCheck(app, {
-          provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
-          isTokenAutoRefreshEnabled: true,
-        })
-      )
-    : Promise.resolve(null);
 
 export const auth = getAuth(app);
 auth.languageCode = 'uk';
