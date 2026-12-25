@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { monthLabel, shiftMonth } from '../lib/dates.js';
+import { t as tr } from '../lib/i18n.js';
 
 // ---------- Сповіщення ----------
 const ToastContext = createContext(() => {});
@@ -26,8 +27,8 @@ export function ToastProvider({ children }) {
           ref={ref}
           popover="manual"
           role={toast.type === 'error' ? 'alert' : 'status'}
-          className={`fixed inset-x-0 top-4 bottom-auto m-0 mx-auto w-max max-w-[92vw] rounded-xl border px-4 py-3 text-sm font-medium shadow-lg ${
-            toast.type === 'error' ? 'border-bad bg-surface text-bad' : 'border-line bg-ink text-page'
+          className={`fixed top-4 right-4 bottom-auto left-auto m-0 w-max max-w-[92vw] rounded-2xl border px-4 py-3 text-sm font-medium shadow-lg ${
+            toast.type === 'error' ? 'border-bad bg-surface text-bad' : 'border-accent bg-accent text-on-accent'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -66,7 +67,7 @@ export function Sheet({ title, subtitle, onClose, wide, children }) {
             <h2 id={titleId} className="text-lg font-bold">{title}</h2>
             {subtitle && <p className="mt-0.5 text-sm text-dim">{subtitle}</p>}
           </div>
-          <button type="button" className="icon-btn -mt-2 -mr-2" onClick={onClose} aria-label="Закрити"><X className="size-5" /></button>
+          <button type="button" className="icon-btn -mt-2 -mr-2" onClick={onClose} aria-label={tr('Закрити')}><X className="size-5" /></button>
         </div>
         {children}
       </div>
@@ -125,9 +126,9 @@ export function Segmented({ options, value, onChange, label }) {
 export function MonthNav({ month, onChange }) {
   return (
     <div className="flex items-center">
-      <button type="button" className="icon-btn" aria-label="Попередній місяць" onClick={() => onChange(shiftMonth(month, -1))}><ChevronLeft className="size-5" /></button>
-      <span className="min-w-30 text-center sm:min-w-36 font-semibold" aria-live="polite">{monthLabel(month)}</span>
-      <button type="button" className="icon-btn" aria-label="Наступний місяць" onClick={() => onChange(shiftMonth(month, 1))}><ChevronRight className="size-5" /></button>
+      <button type="button" className="icon-btn border border-line bg-sunken" aria-label={tr('Попередній місяць')} onClick={() => onChange(shiftMonth(month, -1))}><ChevronLeft className="size-5" /></button>
+      <span className="min-w-32 text-center text-base font-bold sm:min-w-40 sm:text-lg" aria-live="polite">{monthLabel(month)}</span>
+      <button type="button" className="icon-btn border border-line bg-sunken" aria-label={tr('Наступний місяць')} onClick={() => onChange(shiftMonth(month, 1))}><ChevronRight className="size-5" /></button>
     </div>
   );
 }
@@ -171,4 +172,14 @@ export function downloadCsv(name, csv) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function StatCard({ id, icon: Icon, tone, label, value, children }) {
+  return (
+    <div className="min-w-0 rounded-2xl border border-line bg-surface p-4">
+      <p className={`mb-2 flex items-center gap-2 text-xs font-medium ${tone}`}><Icon className="size-4 shrink-0" /> {label}</p>
+      <p data-stat={id} className="text-lg font-bold [overflow-wrap:anywhere] sm:text-2xl">{value}</p>
+      {children && <p className="mt-1 text-xs text-dim">{children}</p>}
+    </div>
+  );
 }

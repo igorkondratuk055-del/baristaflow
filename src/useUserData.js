@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deleteDoc, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { paths } from './firebase.js';
+import { t } from './lib/i18n.js';
 import { DEFAULT_TERMS } from './lib/payroll.js';
 
 const FALLBACK = { ...DEFAULT_TERMS, userName: '', coffeeShopName: '', anchorDate: '', workStartDate: '' };
@@ -47,8 +48,8 @@ export function makeActions(uid, by, onError) {
   const run = (promise) => promise.catch((err) => {
     console.error(err);
     onError(err.code === 'permission-denied'
-      ? 'База відхилила запис. Можливо, немає доступу.'
-      : 'Не вдалося зберегти. Перевірте інтернет і спробуйте ще раз.');
+      ? t('База відхилила запис. Можливо, немає доступу.')
+      : t('Не вдалося зберегти. Перевірте інтернет і спробуйте ще раз.'));
   });
   return {
     saveSettings: (patch) => run(setDoc(paths.settings(uid), patch, { merge: true })),

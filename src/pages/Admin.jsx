@@ -1,23 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { documentId, getDoc, getDocs, onSnapshot, query, setDoc, where } from 'firebase/firestore';
-import { Ban, Download, LogOut, Mail, Phone, RefreshCw, Search, Unlock } from 'lucide-react';
+import { Ban, Download, LogOut, Mail, Phone, RefreshCw, Search, Shield, TrendingUp, Unlock, Users, Wallet } from 'lucide-react';
 import { paths } from '../firebase.js';
 import { makeActions, useUserData } from '../useUserData.js';
-import { dayLabel, monthLabel, monthOf, monthRange, plural, shiftsWord, toKey } from '../lib/dates.js';
+import { dayLabel, monthLabel, monthOf, monthRange, shiftsWord, toKey } from '../lib/dates.js';
+import { L, t } from '../lib/i18n.js';
 import { DEFAULT_TERMS, settle, summarizeMonth, termsAt, toCsv, uah } from '../lib/payroll.js';
 import { termsText } from '../lib/assistant.js';
 import Calendar from '../components/Calendar.jsx';
 import DayModal from '../components/DayModal.jsx';
 import Payouts from '../components/Payouts.jsx';
 import { PayTermsForm } from '../components/TermsForm.jsx';
-import { downloadCsv, Empty, MonthNav, Row, Sheet, useToast } from '../components/ui.jsx';
+import { downloadCsv, Empty, MonthNav, Row, Sheet, StatCard, useToast } from '../components/ui.jsx';
 
-const FILTERS = [{ id: 'all', label: 'Усі' }, { id: 'due', label: 'Не виплачено' }, { id: 'blocked', label: 'Заблоковані' }];
-const SORTS = [{ id: 'name', label: "За ім'ям" }, { id: 'earned', label: 'За зарплатою' }, { id: 'left', label: 'За залишком' }, { id: 'revenue', label: 'За касою' }];
+const FILTERS = [{ id: 'all', label: L('Усі') }, { id: 'active', label: L('Активні') }, { id: 'blocked', label: L('Блок') }, { id: 'due', label: L('Не виплачено') }];
+const SORTS = [{ id: 'earned', label: L('За ЗП') }, { id: 'revenue', label: L('За касою') }, { id: 'shifts', label: L('За змінами') }, { id: 'left', label: L('За залишком') }, { id: 'name', label: L("За ім'ям") }];
 
 const seen = (iso) => {
   const d = new Date(iso);
-  return iso && !Number.isNaN(d.getTime()) ? dayLabel(toKey(d)) : 'невідомо';
+  return iso && !Number.isNaN(d.getTime()) ? dayLabel(toKey(d)) : t('невідомо');
 };
 
 // Суми рахуються із самих змін за обраний місяць, а не з підсумків, які надсилає пристрій баристи.
@@ -34,7 +35,7 @@ async function loadMonth(uid, month, today) {
   return { sum, money: settle(sum.earned, payoutDocs.docs.map((d) => d.data()), month) };
 }
 
-function Person({ person, month: initialMonth, today, onToggleBlock, onClose }) {
+function Person({ person, self, month: initialMonth, today, onToggleBlock, onClose }) {
   const toast = useToast();
   const data = useUserData(person.uid);
   const [month, setMonth] = useState(initialMonth);
@@ -46,51 +47,51 @@ function Person({ person, month: initialMonth, today, onToggleBlock, onClose }) 
   const money = settle(sum.earned, data.payouts, month);
 
   return (
-    <Sheet wide title={person.userName || 'Без імені'} subtitle={[person.coffeeShopName, `останній вхід: ${seen(person.lastActive)}`].filter(Boolean).join(', ')} onClose={onClose}>
+    <Sheet wide title={person.userName || t('Без імені')} subtitle={[person.coffeeShopName, person.age && t('{0} р.', person.age), t('останній вхід: {0}', seen(person.lastActive))].filter(Boolean).join(', ')} onClose={onClose}>
       <div className="mb-4 flex flex-wrap gap-2">
         {person.phone && <a className="btn btn-quiet" href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}><Phone className="size-4" /> {person.phone}</a>}
         {person.email && <a className="btn btn-quiet min-w-0" href={`mailto:${encodeURIComponent(person.email)}`}><Mail className="size-4 shrink-0" /> <span className="truncate">{person.email}</span></a>}
       </div>
-      {data.status === 'loading' && <Empty>Завантажую записи…</Empty>}
-      {data.status === 'missing' && <Empty>Ця людина ще не заповнила профіль, тому рахувати нічого.</Empty>}
-      {data.status === 'denied' && <Empty>База не дала доступу до записів. Перевірте правила Firestore.</Empty>}
+      {data.status === 'loading' && <Empty>{t('Завантажую записи…')}</Empty>}
+      {data.status === 'missing' && <Empty>{t('Ця людина ще не заповнила профіль, тому рахувати нічого.')}</Empty>}
+      {data.status === 'denied' && <Empty>{t('База не дала доступу до записів. Перевірте правила Firestore.')}</Empty>}
       {data.status === 'ready' && (
         <div className="space-y-5">
           <MonthNav month={month} onChange={setMonth} />
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Row label={shiftsWord(sum.worked.length)} value={`каса ${uah(sum.revenue)}`} />
-              <Row label="Ставка" value={uah(sum.base)} />
-              <Row label="Відсоток від каси" value={`+${uah(sum.bonus)}`} tone="text-good" />
-              <Row strong label="Зароблено" value={uah(sum.earned)} />
-              {sum.missing.length > 0 && <p className="text-sm text-warn">Каса не записана: {sum.missing.length} {plural(sum.missing.length, 'день', 'дні', 'днів')}.</p>}
+              <Row label={shiftsWord(sum.worked.length)} value={t('каса {0}', uah(sum.revenue))} />
+              <Row label={t('Ставка')} value={uah(sum.base)} />
+              <Row label={t('Бонус від каси')} value={`+${uah(sum.bonus)}`} tone="text-good" />
+              <Row strong label={t('Зароблено')} value={uah(sum.earned)} />
+              {sum.missing.length > 0 && <p className="text-sm text-warn">{t('Каса не записана: {0}', shiftsWord(sum.missing.length))}</p>}
             </div>
             <Payouts month={month} monthName={monthLabel(month)} today={today} settlement={money} actions={actions} />
           </div>
           <div>
-            <p className="mb-2 text-sm text-dim">Натисніть на день, щоб виправити запис.</p>
+            <p className="mb-2 text-sm text-dim">{t('Натисніть на день, щоб виправити запис.')}</p>
             <Calendar month={month} settings={data.settings} shifts={data.shifts} today={today} onPick={setDay} />
           </div>
           <div className="rounded-xl bg-sunken p-4">
             <p className="mb-3 text-sm">{termsText(termsAt(data.settings, today))}</p>
-            <button type="button" className="btn btn-quiet" onClick={() => setEditTerms(true)}>Змінити умови оплати</button>
+            <button type="button" className="btn btn-quiet" onClick={() => setEditTerms(true)}>{t('Змінити умови оплати')}</button>
           </div>
         </div>
       )}
-      <div className="mt-5 border-t border-line pt-4">
+      <div className={`mt-5 border-t border-line pt-4 ${self ? 'hidden' : ''}`}>
         {person.blocked ? (
-          <button type="button" className="btn btn-quiet w-full" onClick={() => onToggleBlock(person)}><Unlock className="size-4" /> Розблокувати акаунт</button>
+          <button type="button" className="btn btn-quiet w-full" onClick={() => onToggleBlock(person)}><Unlock className="size-4" /> {t('Розблокувати акаунт')}</button>
         ) : (
           <>
-            <button type="button" className="btn btn-danger w-full" onClick={() => (confirmBlock ? onToggleBlock(person) : setConfirmBlock(true))}><Ban className="size-4" /> {confirmBlock ? 'Точно заблокувати?' : 'Заблокувати акаунт'}</button>
-            {confirmBlock && <p className="mt-2 text-sm text-dim">Людина втратить доступ до застосунку, записи залишаться. Блокування можна зняти.</p>}
+            <button type="button" className="btn btn-danger w-full" onClick={() => (confirmBlock ? onToggleBlock(person) : setConfirmBlock(true))}><Ban className="size-4" /> {confirmBlock ? t('Точно заблокувати?') : t('Заблокувати акаунт')}</button>
+            {confirmBlock && <p className="mt-2 text-sm text-dim">{t('Людина втратить доступ до застосунку, записи залишаться. Блокування можна зняти.')}</p>}
           </>
         )}
       </div>
-      {day && <DayModal day={day} settings={data.settings} shifts={data.shifts} onClose={() => setDay(null)} onSave={(k, s) => { actions.saveShift(k, s); toast('Запис змінено'); }} onReset={(k) => { actions.resetShift(k); toast('Запис стерто'); }} />}
+      {day && <DayModal day={day} settings={data.settings} shifts={data.shifts} onClose={() => setDay(null)} onSave={(k, s) => { actions.saveShift(k, s); toast(t('Запис змінено')); }} onReset={(k) => { actions.resetShift(k); toast(t('Запис стерто')); }} />}
       {editTerms && (
-        <Sheet title="Умови оплати" subtitle={person.userName} onClose={() => setEditTerms(false)}>
-          <PayTermsForm settings={data.settings} today={today} onSave={(patch) => { actions.saveSettings(patch); setEditTerms(false); toast('Умови оплати збережено'); }} />
+        <Sheet title={t('Умови оплати')} subtitle={person.userName} onClose={() => setEditTerms(false)}>
+          <PayTermsForm settings={data.settings} today={today} onSave={(patch) => { actions.saveSettings(patch); setEditTerms(false); toast(t('Умови оплати збережено')); }} />
         </Sheet>
       )}
     </Sheet>
@@ -106,13 +107,14 @@ export default function Admin({ user, today, onExit }) {
   const [reload, setReload] = useState(0);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [sort, setSort] = useState('name');
+  const [sort, setSort] = useState('earned');
+  const [sure, setSure] = useState(null); // uid, чиє блокування чекає підтвердження
   const [openUid, setOpenUid] = useState(null);
 
   useEffect(() => onSnapshot(
     paths.registryAll(),
     (snap) => { setPeople(snap.docs.map((d) => ({ uid: d.id, ...d.data() }))); setError(''); },
-    () => setError('База не віддала список. Перевірте, чи опубліковані правила з файлу firestore.rules і чи є ваш ID у колекції admins.')
+    () => setError(t('База не віддала список. Перевірте, чи опубліковані правила з файлу firestore.rules і чи є код вашого акаунта в колекції admins.'))
   ), []);
 
   const ids = (people || []).map((p) => p.uid).sort().join(',');
@@ -134,9 +136,9 @@ export default function Admin({ user, today, onExit }) {
   const toggleBlock = async (person) => {
     try {
       await setDoc(paths.registry(person.uid), { blocked: !person.blocked }, { merge: true });
-      toast(person.blocked ? 'Акаунт розблоковано' : 'Акаунт заблоковано');
+      toast(person.blocked ? t('Акаунт розблоковано') : t('Акаунт заблоковано'));
     } catch {
-      toast('Не вдалося змінити доступ. Спробуйте ще раз.', 'error');
+      toast(t('Не вдалося змінити доступ. Спробуйте ще раз.'), 'error');
     }
   };
 
@@ -146,93 +148,103 @@ export default function Admin({ user, today, onExit }) {
   const failed = rows.filter((r) => r.failed).length;
   const q = search.trim().toLowerCase();
   const shown = rows
-    .filter((r) => (filter === 'blocked' ? r.blocked : filter === 'due' ? r.money?.left > 0 : true))
+    .filter((r) => (filter === 'blocked' ? r.blocked : filter === 'active' ? !r.blocked : filter === 'due' ? r.money?.left > 0 : true))
     .filter((r) => !q || [r.userName, r.email, r.phone, r.coffeeShopName].some((v) => String(v || '').toLowerCase().includes(q)))
     .sort((a, b) => {
       if (sort === 'earned') return (b.sum?.earned || 0) - (a.sum?.earned || 0);
+      if (sort === 'shifts') return (b.sum?.worked.length || 0) - (a.sum?.worked.length || 0);
       if (sort === 'left') return (b.money?.left || 0) - (a.money?.left || 0);
       if (sort === 'revenue') return (b.sum?.revenue || 0) - (a.sum?.revenue || 0);
       return (a.userName || '').localeCompare(b.userName || '', 'uk');
     });
 
   const exportCsv = () => downloadCsv(`baristaflow-${month}.csv`, toCsv([
-    ["Ім'я", "Кав'ярня", 'Телефон', 'Пошта', 'Змін', 'Без каси', 'Каса', 'Ставка', 'Відсоток від каси', 'Премії', 'Штрафи', 'До виплати', 'Виплачено', 'Залишок', 'Чайові', 'Доступ'],
-    ...shown.filter((r) => r.sum).map((r) => [r.userName, r.coffeeShopName, r.phone, r.email, r.sum.worked.length, r.sum.missing.length, r.sum.revenue, r.sum.base, r.sum.bonus, r.money.bonus, r.money.fines, r.money.due, r.money.paid, r.money.left, r.sum.tips, r.blocked ? 'Заблоковано' : 'Активний']),
+    [L("Ім'я"), L("Кав'ярня"), L('Номер телефону'), L('Email'), L('Змін'), L('Без каси'), L('Каса'), L('Ставка'), L('Бонус від каси'), L('Премії'), L('Штрафи й нестачі'), L('До виплати'), L('Виплачено'), L('Залишок'), L('Чайові'), L('Статус')].map((h) => t(h)),
+    ...shown.filter((r) => r.sum).map((r) => [r.userName, r.coffeeShopName, r.phone, r.email, r.sum.worked.length, r.sum.missing.length, r.sum.revenue, r.sum.base, r.sum.bonus, r.money.bonus, r.money.fines, r.money.due, r.money.paid, r.money.left, r.sum.tips, r.blocked ? t('Заблоковано') : t('Активний')]),
   ]));
 
-  if (error) return <section className="card p-6"><h1 className="mb-2 font-bold">Інтерфейс розробника недоступний</h1><p className="text-sm text-dim">{error}</p><button type="button" className="btn btn-quiet mt-4" onClick={onExit}>Назад</button></section>;
-  if (!people) return <Empty>Завантажую список…</Empty>;
+  if (error) return <section className="card p-6"><h1 className="mb-2 font-bold">{t('Адмін-панель недоступна')}</h1><p className="text-sm text-dim">{error}</p><button type="button" className="btn btn-quiet mt-4" onClick={onExit}>{t('Назад')}</button></section>;
+  if (!people) return <Empty>{t('Завантажую список…')}</Empty>;
   const person = openUid && people.find((p) => p.uid === openUid);
+  const counts = { all: people.length, blocked: people.filter((p) => p.blocked).length, due: rows.filter((r) => r.money?.left > 0).length };
+  counts.active = counts.all - counts.blocked;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex w-full items-center justify-between">
-          <h1 className="text-xl font-bold">Інтерфейс розробника</h1>
-          <button type="button" className="btn text-dim hover:text-ink" onClick={onExit}><LogOut className="size-4" /> Закрити</button>
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-bold"><Shield className="size-5 text-accent-ink" /> {t('Адмін-панель керування')}</h1>
+          <p className="mt-0.5 text-xs text-dim">{t('Аналітика, експорт, фільтри та повне керування акаунтами барист')}</p>
         </div>
-        <MonthNav month={month} onChange={setMonth} />
-        <div className="flex gap-2">
-          <button type="button" className="btn btn-quiet px-3" aria-label="Оновити суми" onClick={() => setReload(reload + 1)}><RefreshCw className={`size-4 ${loaded < rows.length ? 'animate-spin' : ''}`} /></button>
-          <button type="button" className="btn btn-quiet" onClick={exportCsv} disabled={loaded < rows.length || !shown.some((r) => r.sum)}><Download className="size-4" /> Таблиця</button>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn btn-quiet" onClick={exportCsv} disabled={loaded < rows.length || !shown.some((r) => r.sum)}><Download className="size-4" /> {t('Експорт CSV')}</button>
+          <button type="button" className="btn btn-quiet" onClick={onExit}><LogOut className="size-4" /> {t('Вийти з адмінки')}</button>
         </div>
       </div>
+      <div className="flex items-center gap-2">
+        <MonthNav month={month} onChange={setMonth} />
+        <button type="button" className="icon-btn border border-line bg-sunken" aria-label={t('Оновити суми')} onClick={() => setReload(reload + 1)}><RefreshCw className={`size-4 ${loaded < rows.length ? 'animate-spin' : ''}`} /></button>
+      </div>
 
-      <section className="card grid grid-cols-2 gap-x-6 gap-y-4 p-5 lg:grid-cols-4" aria-label="Підсумок місяця">
-        <div className="col-span-2 lg:col-span-1"><p className="text-sm text-dim">Залишилось виплатити</p><p className="text-2xl font-bold text-accent-ink">{uah(total((r) => Math.max(0, r.money.left)))}</p></div>
-        <div><p className="text-sm text-dim">Нараховано</p><p className="text-lg font-bold">{uah(total((r) => r.money.due))}</p></div>
-        <div><p className="text-sm text-dim">Виплачено</p><p className="text-lg font-bold">{uah(total((r) => r.money.paid))}</p></div>
-        <div><p className="text-sm text-dim">Каса барист</p><p className="text-lg font-bold">{uah(total((r) => r.sum.revenue))}</p></div>
-      </section>
-      {failed > 0 && <p role="alert" className="text-sm text-bad">Не вдалося завантажити записи {failed} з {rows.length}. Суми вище неповні, натисніть «Оновити».</p>}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard icon={Users} tone="text-accent-ink" label={t('Акаунтів')} value={counts.all}>{t('Активних: {0}', counts.active)}</StatCard>
+        <StatCard icon={TrendingUp} tone="text-good" label={t('Сумарна каса')} value={uah(total((r) => r.sum.revenue))} />
+        <StatCard icon={Wallet} tone="text-warn" label={t('Залишилось виплатити')} value={uah(total((r) => Math.max(0, r.money.left)))}>{t('Нараховано {0}, виплачено {1}', uah(total((r) => r.money.due)), uah(total((r) => r.money.paid)))}</StatCard>
+        <StatCard icon={Ban} tone="text-bad" label={t('Заблоковано')} value={counts.blocked} />
+      </div>
+      {failed > 0 && <p role="alert" className="text-sm text-bad">{t('Не завантажилось записів: {0} з {1}. Суми вище неповні, оновіть їх.', failed, rows.length)}</p>}
 
-      <section className="card overflow-hidden" aria-label="Баристи">
-        <div className="grid gap-3 border-b border-line p-4 sm:grid-cols-[1fr_auto]">
-          <label className="relative block">
-            <span className="sr-only">Пошук</span>
-            <Search className="pointer-events-none absolute top-3.5 left-3.5 size-4 text-dim" />
-            <input type="search" className="field pl-10" placeholder="Ім'я, кав'ярня, телефон або пошта" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </label>
-          <select aria-label="Сортування" className="field sm:w-44" value={sort} onChange={(e) => setSort(e.target.value)}>{SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
-          <div className="no-scrollbar flex gap-2 overflow-x-auto sm:col-span-2">
+      <section className="card overflow-hidden" aria-label={t('Баристи')}>
+        <div className="space-y-3 border-b border-line p-4 sm:p-5">
+          <div className="flex flex-wrap gap-1.5">
             {FILTERS.map((f) => (
-              <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-medium ${filter === f.id ? 'border-accent bg-accent text-on-accent' : 'border-line text-dim hover:text-ink'}`}>{f.label}</button>
+              <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={`min-h-10 rounded-xl border px-3 text-xs font-semibold ${filter === f.id ? 'border-accent bg-accent text-on-accent' : 'border-line bg-sunken hover:border-accent'}`}>{t(f.label)} ({counts[f.id]})</button>
             ))}
           </div>
+          <div className="flex gap-2">
+            <label className="relative block min-w-0 flex-1">
+              <span className="sr-only">{t('Пошук')}</span>
+              <Search className="pointer-events-none absolute top-3.5 left-3.5 size-4 text-dim" />
+              <input type="search" className="field pl-10" placeholder={t("Ім'я, email, телефон...")} value={search} onChange={(e) => setSearch(e.target.value)} />
+            </label>
+            <select aria-label={t('Сортування')} className="field w-36! shrink-0" value={sort} onChange={(e) => setSort(e.target.value)}>{SORTS.map((x) => <option key={x.id} value={x.id}>{t(x.label)}</option>)}</select>
+          </div>
         </div>
-
-        <div className="hidden grid-cols-[1.6fr_0.6fr_1fr_1fr_1fr] gap-4 border-b border-line px-5 py-2.5 text-sm text-dim md:grid" aria-hidden="true">
-          <span>Бариста</span><span className="text-right">Змін</span><span className="text-right">Каса</span><span className="text-right">Нараховано</span><span className="text-right">Залишок</span>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm whitespace-nowrap">
+            <thead className="bg-sunken text-dim">
+              <tr>{[t('Бариста / Контакти'), t('Залишок'), t('Нараховано'), t('Змін'), t('Каса'), t('Чайові')].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}<th className="px-4 py-3 text-right font-medium">{t('Статус / Дія')}</th></tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {shown.map((r) => (
+                <tr key={r.uid} onClick={() => setOpenUid(r.uid)} className="cursor-pointer hover:bg-accent/8">
+                  <td className="max-w-56 px-4 py-3">
+                    <button type="button" className="block max-w-full truncate text-left font-bold">{r.userName || t('Без імені')}{r.age ? <span className="font-normal text-dim"> ({t('{0} р.', r.age)})</span> : null}{r.uid === user.uid && <span className="font-normal text-dim"> {t('(ви)')}</span>}</button>
+                    <span className="block truncate text-xs text-dim">{r.blocked && <b className="text-bad">{t('Блок')} · </b>}{r.coffeeShopName || r.email || '–'}</span>
+                  </td>
+                  {r.sum ? (
+                    <>
+                      <td className={`px-4 py-3 font-bold ${r.money.left > 0 ? 'text-accent-ink' : 'text-good'}`}>{r.money.left > 0 ? uah(r.money.left) : r.money.left < 0 ? t('переплата {0}', uah(-r.money.left)) : r.money.due ? t('Виплачено') : uah(0)}</td>
+                      <td className="px-4 py-3">{uah(r.money.due)}</td>
+                      <td className="px-4 py-3">{r.sum.worked.length}</td>
+                      <td className="px-4 py-3">{uah(r.sum.revenue)}</td>
+                      <td className="px-4 py-3 text-tips">{uah(r.sum.tips)}</td>
+                    </>
+                  ) : <td colSpan={5} className="px-4 py-3 text-dim">{r.failed ? t('Не завантажилось') : r.empty ? t('Профіль порожній') : t('Рахую…')}</td>}
+                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    {r.uid !== user.uid && <button type="button" onBlur={() => setSure(null)} onClick={() => { if (r.blocked || sure === r.uid) { toggleBlock(r); setSure(null); } else setSure(r.uid); }} className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${r.blocked ? 'border-good/40 bg-good/10 text-good' : 'border-bad/40 bg-bad/10 text-bad'}`}>
+                      {r.blocked ? <><Unlock className="size-3.5" /> {t('Розблокувати')}</> : <><Ban className="size-3.5" /> {sure === r.uid ? t('Точно?') : t('Заблокувати')}</>}
+                    </button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <ul className="divide-y divide-line">
-          {shown.map((r) => (
-            <li key={r.uid}>
-              <button type="button" onClick={() => setOpenUid(r.uid)} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 text-left hover:bg-sunken md:grid-cols-[1.6fr_0.6fr_1fr_1fr_1fr]">
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{r.userName || 'Без імені'}{r.uid === user.uid && <span className="font-normal text-dim"> (ви)</span>}</span>
-                  <span className="block truncate text-sm text-dim">{r.blocked ? <span className="text-bad">Заблоковано</span> : r.coffeeShopName || r.email || 'Кав’ярня не вказана'}</span>
-                </span>
-                {r.sum ? (
-                  <>
-                    <span className="hidden text-right md:block">{r.sum.worked.length}</span>
-                    <span className="hidden text-right md:block">{uah(r.sum.revenue)}</span>
-                    <span className="hidden text-right md:block">{uah(r.money.due)}</span>
-                    <span className="text-right">
-                      <span className={`font-bold ${r.money.left > 0 ? 'text-accent-ink' : 'text-good'}`}>{r.money.left > 0 ? uah(r.money.left) : r.money.left < 0 ? `+${uah(-r.money.left)}` : r.money.due ? 'Виплачено' : uah(0)}</span>
-                      <span className="block text-sm text-dim md:hidden">{shiftsWord(r.sum.worked.length)}</span>
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-right text-sm text-dim md:col-span-4">{r.failed ? 'Не завантажилось' : r.empty ? 'Профіль порожній' : 'Рахую…'}</span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-        {!shown.length && <Empty>{people.length ? 'Нікого не знайдено. Змініть пошук або фільтр.' : 'Поки ніхто не зареєструвався.'}</Empty>}
+        {!shown.length && <Empty>{people.length ? t('За цими фільтрами акаунтів не знайдено.') : t('Поки ніхто не зареєструвався.')}</Empty>}
       </section>
 
-      {person && <Person person={person} month={month} today={today} onToggleBlock={toggleBlock} onClose={() => { setOpenUid(null); setReload(reload + 1); }} />}
+      {person && <Person person={person} self={person.uid === user.uid} month={month} today={today} onToggleBlock={toggleBlock} onClose={() => { setOpenUid(null); setReload(reload + 1); }} />}
     </div>
   );
 }

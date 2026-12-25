@@ -1,4 +1,5 @@
 import { addDays, diffDays, monthOf, monthRange } from './dates.js';
+import { getLang, L, t } from './i18n.js';
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -11,11 +12,13 @@ export function toNumber(value) {
 export function uah(amount) {
   const n = round2(amount || 0);
   const whole = Number.isInteger(n);
-  return `${new Intl.NumberFormat('uk-UA', {
+  return `${new Intl.NumberFormat(getLang() === 'en' ? 'en-US' : 'uk-UA', {
     minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(n)} ₴`;
 }
+
+export const pct = (n) => `${getLang() === 'en' ? n : String(n).replace('.', ',')}%`;
 
 export const DEFAULT_TERMS = {
   baseRate: 1330,
@@ -228,22 +231,22 @@ export function settle(earned, payouts, month) {
   return { list, bonus, fines, paid, due, left: round2(due - paid) };
 }
 
-export const PAYOUT_KINDS = { advance: 'Аванс', salary: 'Зарплата', bonus: 'Премія', fine: 'Штраф або нестача' };
+export const PAYOUT_KINDS = { advance: L('Аванс'), salary: L('Зарплата'), bonus: L('Премія'), fine: L('Штраф або нестача') };
 
 export function payslip(month, label, settings, sum, s) {
   const lines = [
-    `Розрахунок: ${settings.userName || 'бариста'}, ${label}`,
-    `Змін: ${sum.worked.length}`,
-    `Ставка: ${uah(sum.base)}`,
-    `Каса: ${uah(sum.revenue)}`,
-    `Відсоток від каси: ${uah(sum.bonus)}`,
+    t('Розрахунок: {0}, {1}', settings.userName || t('бариста'), label),
+    t('Змін: {0}', sum.worked.length),
+    t('Ставка: {0}', uah(sum.base)),
+    t('Каса: {0}', uah(sum.revenue)),
+    t('Відсоток від каси: {0}', uah(sum.bonus)),
   ];
-  if (s.bonus) lines.push(`Премії: ${uah(s.bonus)}`);
-  if (s.fines) lines.push(`Штрафи й нестачі: −${uah(s.fines)}`);
-  lines.push(`До виплати всього: ${uah(s.due)}`);
-  if (s.paid) lines.push(`Уже виплачено: ${uah(s.paid)}`, `Залишилось: ${uah(s.left)}`);
+  if (s.bonus) lines.push(t('Премії: {0}', uah(s.bonus)));
+  if (s.fines) lines.push(t('Штрафи й нестачі: −{0}', uah(s.fines)));
+  lines.push(t('До виплати всього: {0}', uah(s.due)));
+  if (s.paid) lines.push(t('Уже виплачено: {0}', uah(s.paid)), t('Залишилось: {0}', uah(s.left)));
   lines.push('', ...sum.worked.map((d) =>
-    `${d.key.slice(8)}.${monthOf(d.key).slice(5)}: каса ${uah(d.revenue)}, ${uah(d.rate)} + ${uah(d.bonus)} = ${uah(d.total)}`));
+    `${d.key.slice(8)}.${monthOf(d.key).slice(5)}: ${t('каса {0}', uah(d.revenue))}, ${uah(d.rate)} + ${uah(d.bonus)} = ${uah(d.total)}`));
   return lines.join('\n');
 }
 

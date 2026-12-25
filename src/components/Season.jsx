@@ -38,12 +38,17 @@ const TREES = [[34, 62, 1, 0], [62, 68, 0.75, 1], [246, 60, 0.85, 1], [330, 58, 
 
 // Краєвид угорі картки «Сьогодні».
 export function SeasonScene({ season }) {
+  if (!SCENES[season]) return null;
+  // На широкому екрані поруч стоїть дзеркальна половина, тож пагорби зливаються без шва.
+  return <div aria-hidden="true" className="flex overflow-hidden"><Scene season={season} /><Scene season={season} mirror /></div>;
+}
+
+function Scene({ season, mirror }) {
   const s = SCENES[season];
-  if (!s) return null;
   return (
-    <svg aria-hidden="true" viewBox="0 0 400 84" preserveAspectRatio="xMidYMax slice" className="block h-20 w-full">
+    <svg viewBox="0 0 400 84" preserveAspectRatio="none" className={`h-20 min-w-0 flex-1 sm:h-24 ${mirror ? 'hidden -scale-x-100 sm:block' : 'block'}`}>
       <rect width="400" height="84" style={{ fill: s.sky }} />
-      <circle cx="292" cy="26" r="13" style={{ fill: s.disc }} />
+      {!mirror && <circle cx="292" cy="26" r="13" style={{ fill: s.disc }} />}
       <path d="M0 58Q60 30 130 50T270 44T400 52V84H0Z" style={{ fill: s.far }} />
       {season === 'winter' && Array.from({ length: 22 }, (_, i) => <circle key={i} cx={rnd(i, 7) * 400} cy={rnd(i, 8) * 56} r={0.8 + rnd(i, 9) * 1.2} fill="#fff" opacity="0.8" />)}
       {TREES.map(([x, y, k, tone]) => (

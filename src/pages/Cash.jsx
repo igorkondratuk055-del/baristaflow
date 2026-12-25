@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, Minus, Plus, Send, Trash2 } from 'lucide-react';
+import { Calculator, CalendarPlus, Copy, Trash2 } from 'lucide-react';
 import { dayLabel } from '../lib/dates.js';
+import { t } from '../lib/i18n.js';
 import { round2, toNumber, uah } from '../lib/payroll.js';
 import { Field, MoneyInput, Row, shareText, useToast } from '../components/ui.jsx';
 
@@ -31,68 +32,78 @@ export default function Cash({ data, today, openDay }) {
   const total = round2(cash + toNumber(z.terminal));
   const diff = z.expected.trim() === '' ? null : round2(total - toNumber(z.expected));
   const touched = drawer > 0 || toNumber(z.terminal) > 0;
-  const verdict = diff === null ? '' : diff === 0 ? 'Каса сходиться' : diff > 0 ? `Надлишок ${uah(diff)}` : `Нестача ${uah(-diff)}`;
+  const verdict = diff === null ? '' : diff === 0 ? t('Сходиться ідеально ✅') : diff > 0 ? t('Надлишок: +{0} ⚠️', uah(diff)) : t('Нестача: {0} ❌', uah(-diff));
 
   const share = async () => {
+    const shop = data.settings.coffeeShopName;
     const r = await shareText([
-      `Каса${data.settings.coffeeShopName ? `, ${data.settings.coffeeShopName}` : ''}, ${dayLabel(today)}`,
-      `Готівка в шухляді: ${uah(drawer)}`,
-      `Розмін на ранок: ${uah(toNumber(z.float))}`,
-      ...(toNumber(z.taken) ? [`Видано з каси: ${uah(toNumber(z.taken))}`] : []),
-      `Виручка готівкою: ${uah(cash)}`,
-      `Термінал: ${uah(toNumber(z.terminal))}`,
-      `Разом: ${uah(total)}`,
-      ...(verdict ? [`Звірка: ${verdict.toLowerCase()}`] : []),
+      `📊 ${t('Z-звіт')}${shop ? ` (${shop})` : ''}, ${dayLabel(today)}`,
+      `${t('Готівка в шухляді')}: ${uah(drawer)}`,
+      `${t('Ранковий розмін')}: ${uah(toNumber(z.float))}`,
+      ...(toNumber(z.taken) ? [`${t('Видано з каси')}: ${uah(toNumber(z.taken))}`] : []),
+      `${t('Виручка готівкою')}: ${uah(cash)}`,
+      `${t('Термінал')}: ${uah(toNumber(z.terminal))}`,
+      `${t('Разом каса')}: ${uah(total)}`,
+      ...(verdict ? [`${t('Звірка')}: ${verdict}`] : []),
     ].join('\n'));
-    if (r === 'copied') toast('Звіт скопійовано, вставте його в чат');
-    if (r === 'failed') toast('Не вдалося скопіювати', 'error');
+    if (r === 'copied') toast(t('Z-звіт скопійовано для Telegram!'));
+    if (r === 'failed') toast(t('Не вдалося скопіювати'), 'error');
   };
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[1fr_22rem]">
-      <section className="card p-4 sm:p-5" aria-label="Готівка">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h1 className="text-lg font-bold">Готівка в касі</h1>
-          <button type="button" className={`btn ${confirmClear ? 'btn-danger' : 'text-dim hover:text-ink'}`} onBlur={() => setConfirmClear(false)} onClick={() => { if (confirmClear) { setZ(EMPTY); setConfirmClear(false); } else setConfirmClear(true); }}>
-            <Trash2 className="size-4" /> {confirmClear ? 'Точно очистити?' : 'Очистити'}
+    <div className="mx-auto max-w-3xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-bold"><Calculator className="size-5 text-accent-ink" /> {t('Калькулятор каси (Z-звіт)')}</h1>
+          <p className="mt-0.5 text-xs text-dim">{t('Швидкий підрахунок купюр, терміналу та звірка на закритті зміни')}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className={`btn ${confirmClear ? 'btn-danger' : 'btn-quiet'}`} onBlur={() => setConfirmClear(false)} onClick={() => { if (confirmClear) { setZ(EMPTY); setConfirmClear(false); } else setConfirmClear(true); }}>
+            <Trash2 className="size-4" /> {confirmClear ? t('Точно?') : t('Очистити')}
           </button>
+          <button type="button" className="btn btn-primary" disabled={!touched} onClick={share}><Copy className="size-4" /> {t('Для Telegram')}</button>
         </div>
-        <ul className="divide-y divide-line">
-          {DENOMS.map((d) => {
-            const name = d < 1 ? '50 коп' : `${d} ₴`;
-            return (
-              <li key={d} className="flex items-center gap-2 py-1.5">
-                <span className="w-16 font-semibold">{name}</span>
-                <button type="button" className="icon-btn border border-line" aria-label={`Менше: ${name}`} disabled={!count(d)} onClick={() => setCount(d, count(d) > 1 ? String(count(d) - 1) : '')}><Minus className="size-4" /></button>
-                <input type="text" inputMode="numeric" aria-label={`Кількість: ${name}`} placeholder="0" maxLength={5} className="field w-16! px-1! text-center font-semibold" value={z.counts[d] || ''} onFocus={(e) => e.target.select()} onChange={(e) => setCount(d, e.target.value.replace(/\D/g, ''))} />
-                <button type="button" className="icon-btn border border-line" aria-label={`Більше: ${name}`} onClick={() => setCount(d, String(count(d) + 1))}><Plus className="size-4" /></button>
-                <span className="ml-auto text-right text-sm text-dim">{count(d) ? uah(d * count(d)) : ''}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      </div>
 
-      <section className="card space-y-4 p-5 lg:sticky lg:top-5" aria-label="Звірка">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Розмін на ранок"><MoneyInput placeholder="0" value={z.float} onChange={set('float')} /></Field>
-          <Field label="Видано з каси"><MoneyInput placeholder="0" value={z.taken} onChange={set('taken')} /></Field>
-          <Field label="Термінал"><MoneyInput placeholder="0" value={z.terminal} onChange={set('terminal')} /></Field>
-          <Field label="За Z-звітом"><MoneyInput placeholder="для звірки" value={z.expected} onChange={set('expected')} /></Field>
+      <div className="grid items-start gap-4 md:grid-cols-5">
+        <section className="card space-y-2.5 p-4 sm:p-5 md:col-span-3" aria-label={t('Купюри та монети в касі')}>
+          <h2 className="text-sm font-bold">{t('Купюри та монети в касі')}</h2>
+          <ul className="space-y-2">
+            {DENOMS.map((d) => {
+              const name = d < 1 ? t('50 коп') : `${d} ₴`;
+              return (
+                <li key={d} className="flex items-center justify-between gap-1.5 rounded-xl border border-line bg-sunken p-1.5 pl-2.5">
+                  <span className="w-13 shrink-0 text-sm font-bold">{name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <button type="button" className="icon-btn size-10 border border-line bg-surface font-bold" aria-label={t('Менше: {0}', name)} disabled={!count(d)} onClick={() => setCount(d, count(d) > 1 ? String(count(d) - 1) : '')}>−</button>
+                    <input type="text" inputMode="numeric" aria-label={t('Кількість: {0}', name)} placeholder="0" maxLength={5} className="field min-h-10! w-14! bg-surface! px-1! text-center font-semibold" value={z.counts[d] || ''} onFocus={(e) => e.target.select()} onChange={(e) => setCount(d, e.target.value.replace(/\D/g, ''))} />
+                    <button type="button" className="icon-btn size-10 border border-line bg-surface font-bold" aria-label={t('Більше: {0}', name)} onClick={() => setCount(d, String(count(d) + 1))}>+</button>
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-right text-xs font-semibold text-dim">{uah(d * count(d))}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <div className="space-y-4 md:col-span-2">
+          <section className="card space-y-3 p-4 sm:p-5" aria-label={t('Звірка')}>
+            <h2 className="text-sm font-bold">{t('Звірка')}</h2>
+            <Field label={t('Ранковий розмін (₴)')}><MoneyInput placeholder={t('Наприклад, 1000')} value={z.float} onChange={set('float')} /></Field>
+            <Field label={t('Термінал / картка (₴)')}><MoneyInput placeholder={t('Наприклад, 15400')} value={z.terminal} onChange={set('terminal')} /></Field>
+            <Field label={t('Видано з каси (₴)')}><MoneyInput placeholder={t('Молоко, інкасація')} value={z.taken} onChange={set('taken')} /></Field>
+            <Field label={t('Каса по програмі / Z-звіту (₴)')}><MoneyInput placeholder={t('Для звірки нестачі')} value={z.expected} onChange={set('expected')} /></Field>
+          </section>
+          <section className="card space-y-2 p-4 sm:p-5" aria-label={t('Разом каса')}>
+            <Row label={t('Готівка в шухляді')} value={uah(drawer)} />
+            <Row label={t('Виручка готівкою')} value={uah(cash)} />
+            <Row label={t('Термінал')} value={uah(toNumber(z.terminal))} />
+            <div className="border-t border-line pt-2"><Row strong label={t('Разом каса')} value={uah(total)} tone="text-accent-ink" /></div>
+            {verdict && touched && <p role="status" className={`rounded-xl p-2.5 text-center text-sm font-bold ${diff === 0 ? 'bg-good/15 text-good' : diff > 0 ? 'bg-warn/15 text-warn' : 'bg-bad/15 text-bad'}`}>{verdict}</p>}
+            <button type="button" className="btn btn-quiet mt-2 w-full" disabled={!touched || total <= 0} onClick={() => openDay(today, { revenue: total })}><CalendarPlus className="size-4" /> {t('Записати в сьогоднішню зміну')}</button>
+          </section>
         </div>
-        <p className="text-xs text-dim">«Видано з каси»: закупка молока, інкасація та інші гроші, взяті протягом дня.</p>
-        <div className="space-y-1.5 border-t border-line pt-4">
-          <Row label="Готівка в шухляді" value={uah(drawer)} />
-          <Row label="Виручка готівкою" value={uah(cash)} />
-          <Row label="Термінал" value={uah(toNumber(z.terminal))} />
-          <Row strong label="Разом каса" value={uah(total)} />
-        </div>
-        {verdict && touched && (
-          <p role="status" className={`rounded-xl px-4 py-3 text-center font-semibold ${diff === 0 ? 'bg-good/15 text-good' : diff > 0 ? 'bg-warn/15 text-warn' : 'bg-bad/15 text-bad'}`}>{verdict}</p>
-        )}
-        <button type="button" className="btn btn-primary w-full" disabled={!touched || total <= 0} onClick={() => openDay(today, { revenue: total })}><CalendarPlus className="size-4" /> Записати в сьогоднішню зміну</button>
-        <button type="button" className="btn btn-quiet w-full" disabled={!touched} onClick={share}><Send className="size-4" /> Надіслати звіт</button>
-      </section>
+      </div>
     </div>
   );
 }

@@ -18,7 +18,6 @@ export const app = initializeApp(
 );
 
 export const auth = getAuth(app);
-auth.languageCode = 'uk';
 
 // Локальний кеш: у кав'ярні без інтернету записи не губляться.
 export const db = initializeFirestore(app, {
@@ -63,7 +62,7 @@ export async function logoutAndWipe() {
   }
   sessionStorage.clear();
   Object.keys(localStorage)
-    .filter((k) => k.startsWith('bf:') && k !== 'bf:theme' && k !== 'bf:season')
+    .filter((k) => k.startsWith('bf:') && k !== 'bf:theme' && k !== 'bf:season' && k !== 'bf:lang')
     .forEach((k) => localStorage.removeItem(k));
   window.location.reload();
 }

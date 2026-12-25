@@ -1,7 +1,22 @@
-export const MONTHS = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
-export const MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
-export const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
-const WEEKDAYS_FULL = ['понеділок', 'вівторок', 'середа', 'четвер', "п'ятниця", 'субота', 'неділя'];
+import { getLang } from './i18n.js';
+
+const NAMES = {
+  uk: {
+    months: ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'],
+    monthsOf: ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'],
+    week: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'],
+    days: ['понеділок', 'вівторок', 'середа', 'четвер', "п'ятниця", 'субота', 'неділя'],
+  },
+  en: {
+    months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    monthsOf: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    week: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'],
+    days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+  },
+};
+const names = () => NAMES[getLang()];
+export const weekdays = () => names().week;
+export const monthShort = (month) => names().months[Number(month.slice(5)) - 1].slice(0, 3);
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -35,14 +50,14 @@ export function monthRange(month) {
 }
 export function monthLabel(month) {
   const [y, m] = month.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
+  return `${names().months[m - 1]} ${y}`;
 }
 export function dayLabel(key) {
   const d = parseKey(key);
-  return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
+  return `${d.getDate()} ${names().monthsOf[d.getMonth()]}`;
 }
 export function weekdayFull(key) {
-  return WEEKDAYS_FULL[(parseKey(key).getDay() + 6) % 7];
+  return names().days[(parseKey(key).getDay() + 6) % 7];
 }
 // Дні для сітки календаря, тиждень з понеділка.
 export function calendarKeys(month) {
@@ -59,4 +74,4 @@ export function plural(n, one, few, many) {
   if (b >= 2 && b <= 4) return few;
   return many;
 }
-export const shiftsWord = (n) => `${n} ${plural(n, 'зміна', 'зміни', 'змін')}`;
+export const shiftsWord = (n) => (getLang() === 'en' ? `${n} ${n === 1 ? 'shift' : 'shifts'}` : `${n} ${plural(n, 'зміна', 'зміни', 'змін')}`);

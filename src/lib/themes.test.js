@@ -18,7 +18,7 @@ describe('теми', () => {
   });
   it.each(palettes)('%s: текст читається', (id, c) => {
     for (const bg of ['page', 'surface', 'sunken'])
-      for (const fg of ['ink', 'dim', 'accent-ink', 'good', 'tips', 'bad', 'warn']) expect(contrast(c[fg], c[bg]), `${fg} на ${bg}`).toBeGreaterThanOrEqual(4.5);
+      for (const fg of ['ink', 'dim', 'accent-ink', 'good', 'tips', 'info', 'bad', 'warn']) expect(contrast(c[fg], c[bg]), `${fg} на ${bg}`).toBeGreaterThanOrEqual(4.5);
     expect(contrast(c['on-accent'], c.accent), 'кнопка').toBeGreaterThanOrEqual(4.5);
   });
   it('пора року визначається за датою', () => {

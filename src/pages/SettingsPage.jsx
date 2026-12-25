@@ -1,91 +1,76 @@
 import { useState } from 'react';
-import { ChevronRight, Heart, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
-import { DONATE_URL } from '../config.js';
-import { toNumber } from '../lib/payroll.js';
-import { termsText } from '../lib/assistant.js';
-import { PayTermsForm } from '../components/TermsForm.jsx';
-import LookPicker from '../components/LookPicker.jsx';
+import { LogOut, Palette, Shield, ShieldCheck, User } from 'lucide-react';
+import { LANGS, t } from '../lib/i18n.js';
+import { pickTerms, toNumber } from '../lib/payroll.js';
 import { seasonOf } from '../lib/themes.js';
-import { Field, MoneyInput, Sheet, useToast } from '../components/ui.jsx';
-import { termsAt } from '../lib/payroll.js';
+import LookPicker from '../components/LookPicker.jsx';
+import { PayTermsForm } from '../components/TermsForm.jsx';
+import { Field, MoneyInput, Segmented, Sheet, useToast } from '../components/ui.jsx';
 
 function ProfileForm({ settings, onSave }) {
   const [f, setF] = useState({
     userName: settings.userName || '', coffeeShopName: settings.coffeeShopName || '', phone: settings.phone || '',
-    workStartDate: settings.workStartDate || '', monthlyGoal: settings.monthlyGoal ? String(settings.monthlyGoal) : '',
+    age: settings.age ? String(settings.age) : '', monthlyGoal: settings.monthlyGoal ? String(settings.monthlyGoal) : '',
   });
   const on = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
   return (
     <form className="space-y-4" onSubmit={(e) => {
       e.preventDefault();
-      onSave({ userName: f.userName.trim(), coffeeShopName: f.coffeeShopName.trim(), phone: f.phone.trim(), workStartDate: f.workStartDate, monthlyGoal: toNumber(f.monthlyGoal) });
+      onSave({ userName: f.userName.trim(), coffeeShopName: f.coffeeShopName.trim(), phone: f.phone.trim(), age: f.age, monthlyGoal: toNumber(f.monthlyGoal) });
     }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Ім'я"><input className="field" required maxLength={100} value={f.userName} onChange={on('userName')} /></Field>
-        <Field label="Кав'ярня"><input className="field" maxLength={120} value={f.coffeeShopName} onChange={on('coffeeShopName')} /></Field>
-        <Field label="Телефон" hint="Бачить лише адміністратор."><input type="tel" className="field" maxLength={40} value={f.phone} onChange={on('phone')} /></Field>
-        <Field label="Ціль на місяць, ₴" hint="Порожнє поле прибирає ціль."><MoneyInput value={f.monthlyGoal} onChange={on('monthlyGoal')} /></Field>
-        <Field label="Рахувати зарплату з"><input type="date" className="field" value={f.workStartDate} onChange={on('workStartDate')} /></Field>
+        <Field label={t("Ім'я")}><input className="field" required maxLength={100} value={f.userName} onChange={on('userName')} /></Field>
+        <Field label={t("Кав'ярня")}><input className="field" maxLength={120} value={f.coffeeShopName} onChange={on('coffeeShopName')} /></Field>
+        <Field label={t('Номер телефону')} hint={t('Бачить лише адміністратор.')}><input type="tel" className="field" maxLength={40} value={f.phone} onChange={on('phone')} /></Field>
+        <Field label={t("Вік (необов'язково)")}><input inputMode="numeric" className="field" maxLength={2} value={f.age} onChange={(e) => setF({ ...f, age: e.target.value.replace(/\D/g, '') })} /></Field>
+        <Field label={t('Ціль на місяць, ₴')} hint={t('Порожнє поле прибирає ціль.')}><MoneyInput value={f.monthlyGoal} onChange={on('monthlyGoal')} /></Field>
       </div>
-      <button className="btn btn-primary w-full sm:w-auto">Зберегти профіль</button>
+      <button className="btn btn-primary w-full">{t('Зберегти профіль')}</button>
     </form>
   );
 }
 
-export default function SettingsPage({ user, data, actions, today, look, onLook, onLogout, onDev }) {
-  const toast = useToast();
-  const [sheet, setSheet] = useState(null);
-  const { settings } = data;
-  const link = 'flex min-h-14 w-full items-center gap-3 px-5 py-3 text-left hover:bg-sunken';
+export function LookSettings({ look, lang, today, onLook, onLang }) {
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <section className="card p-5" aria-label="Умови оплати">
-        <h1 className="font-bold">Умови оплати</h1>
-        <p className="mt-1 mb-4 text-sm text-dim">{termsText(termsAt(settings, today))}</p>
-        <button type="button" className="btn btn-quiet" onClick={() => setSheet('terms')}>Змінити умови</button>
+    <div className="space-y-6">
+      <div><p className="mb-2 font-medium">{t('Мова')}</p><Segmented label={t('Мова')} options={LANGS} value={lang} onChange={onLang} /></div>
+      <LookPicker look={look} seasonPalette={look.season || seasonOf(today)} onChange={onLook} />
+    </div>
+  );
+}
+
+export default function SettingsPage({ data, actions, today, prefs, onLogout, onDev }) {
+  const toast = useToast();
+  const [privacy, setPrivacy] = useState(false);
+  const { settings } = data;
+  return (
+    <div className="mx-auto max-w-2xl space-y-5">
+      <section className="card p-4 sm:p-6" aria-label={t('Профіль та умови оплати')}>
+        <h1 className="mb-4 flex items-center gap-2 text-xl font-bold"><User className="size-5 text-accent-ink" /> {t('Профіль та умови оплати')}</h1>
+        <PayTermsForm key={JSON.stringify(pickTerms(settings))} settings={settings} today={today} startDate={settings.workStartDate || ''} onSave={(patch) => { actions.saveSettings(patch); toast(t('Налаштування збережено! ☁️')); }} />
       </section>
 
-      <section className="card p-5" aria-label="Оформлення">
-        <h2 className="mb-4 font-bold">Оформлення</h2>
-        <LookPicker look={look} seasonPalette={look.season || seasonOf(today)} onChange={onLook} />
+      <section className="card p-4 sm:p-6" aria-label={t('Оформлення')}>
+        <h2 className="mb-4 flex items-center gap-2 text-lg font-bold"><Palette className="size-5 text-accent-ink" /> {t('Оформлення та мова')}</h2>
+        <LookSettings {...prefs} today={today} />
       </section>
 
-      <section className="card p-5" aria-label="Профіль">
-        <h2 className="mb-4 font-bold">Профіль</h2>
-        <ProfileForm settings={settings} onSave={(patch) => { actions.saveSettings(patch); toast('Профіль збережено'); }} />
+      <section className="card p-4 sm:p-6" aria-label={t('Особисті дані')}>
+        <h2 className="mb-4 text-lg font-bold">{t('Особисті дані')}</h2>
+        <ProfileForm settings={settings} onSave={(patch) => { actions.saveSettings(patch); toast(t('Профіль збережено')); }} />
+        <div className="mt-6 flex flex-wrap justify-between gap-2 border-t border-line pt-4">
+          <button type="button" className="btn btn-quiet" onClick={onDev}><Shield className="size-4" /> {t('Інтерфейс розробника')}</button>
+          <button type="button" className="btn btn-danger" onClick={onLogout}><LogOut className="size-4" /> {t('Вийти')}</button>
+          <button type="button" className="btn w-full text-dim hover:text-ink" onClick={() => setPrivacy(true)}><ShieldCheck className="size-4" /> {t('Хто бачить мої дані')}</button>
+        </div>
       </section>
 
-      <section className="card divide-y divide-line overflow-hidden" aria-label="Застосунок">
-        <button type="button" className={link} onClick={() => setSheet('install')}><Smartphone className="size-5 text-dim" /><span className="flex-1">Встановити на телефон</span><ChevronRight className="size-4 text-dim" /></button>
-        <button type="button" className={link} onClick={() => setSheet('privacy')}><ShieldCheck className="size-5 text-dim" /><span className="flex-1">Хто бачить мої дані</span><ChevronRight className="size-4 text-dim" /></button>
-        <a className={link} href={DONATE_URL} target="_blank" rel="noopener noreferrer"><Heart className="size-5 text-dim" /><span className="flex-1">Підтримати розробника</span><ChevronRight className="size-4 text-dim" /></a>
-        <button type="button" className={`${link} text-bad`} onClick={onLogout}><LogOut className="size-5" /><span className="min-w-0 flex-1">Вийти <span className="block truncate text-sm text-dim">{user.email}</span></span></button>
-      </section>
-      <div className="text-center text-xs text-dim">
-        <p>by NuBase_3D</p>
-        <button type="button" className="min-h-11 px-4 underline-offset-4 hover:text-ink hover:underline" onClick={onDev}>Інтерфейс розробника</button>
-      </div>
-
-      {sheet === 'terms' && (
-        <Sheet title="Умови оплати" onClose={() => setSheet(null)}>
-          <PayTermsForm settings={settings} today={today} onSave={(patch) => { actions.saveSettings(patch); setSheet(null); toast('Умови оплати збережено'); }} />
-        </Sheet>
-      )}
-      {sheet === 'install' && (
-        <Sheet title="Встановити на телефон" onClose={() => setSheet(null)}>
+      {privacy && (
+        <Sheet title={t('Хто бачить мої дані')} onClose={() => setPrivacy(false)}>
           <div className="space-y-3 text-sm">
-            <p><b>iPhone:</b> відкрийте сайт у Safari, натисніть «Поділитися», потім «На початковий екран».</p>
-            <p><b>Android:</b> відкрийте сайт у Chrome, натисніть меню ⋮, потім «Встановити застосунок».</p>
-            <p className="text-dim">Застосунок відкривається й приймає записи навіть без інтернету. Дані надішлються, щойно зв'язок з'явиться.</p>
-          </div>
-        </Sheet>
-      )}
-      {sheet === 'privacy' && (
-        <Sheet title="Хто бачить мої дані" onClose={() => setSheet(null)}>
-          <div className="space-y-3 text-sm">
-            <p>Ваші зміни, касу й зарплату бачите лише ви та адміністратор застосунку. Інші баристи їх не бачать.</p>
-            <p>Запитання до помічника обробляє ШІ Google Gemini. Ім'я, пошту, телефон і назву кав'ярні застосунок йому не передає, а суми й графік лише тоді, коли ви про них питаєте. Google може використовувати тексти запитань для покращення своїх моделей, тож не пишіть у чат особистого.</p>
-            <p>Після виходу записи стираються з цього пристрою, але лишаються у вашому акаунті.</p>
+            <p>{t('Ваші зміни, касу й зарплату бачите лише ви та адміністратор застосунку. Інші баристи їх не бачать.')}</p>
+            <p>{t("Запитання до помічника обробляє ШІ Google Gemini. Ім'я, пошту, телефон і назву кав'ярні застосунок йому не передає, а суми й графік лише тоді, коли ви про них питаєте. Google може використовувати тексти запитань для покращення своїх моделей, тож не пишіть у чат особистого.")}</p>
+            <p>{t('Після виходу записи стираються з цього пристрою, але лишаються у вашому акаунті.')}</p>
           </div>
         </Sheet>
       )}

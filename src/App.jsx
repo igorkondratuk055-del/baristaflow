@@ -1,37 +1,39 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
-import { Ban, Calculator, CalendarDays, Coffee, MessageCircle, Settings, Wallet, WifiOff } from 'lucide-react';
+import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
+import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
 import { monthOf, toKey } from './lib/dates.js';
+import { getLang, L, LANGS, setLang, t } from './lib/i18n.js';
 import { resolveLook } from './lib/themes.js';
 import { SeasonBackdrop } from './components/Season.jsx';
 import { Sheet, ToastProvider, useToast } from './components/ui.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
-import Auth from './pages/Auth.jsx';
+import Auth, { pending } from './pages/Auth.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import Schedule from './pages/Schedule.jsx';
 import Salary from './pages/Salary.jsx';
 import Cash from './pages/Cash.jsx';
-import SettingsPage from './pages/SettingsPage.jsx';
+import SettingsPage, { LookSettings } from './pages/SettingsPage.jsx';
 
 const Assistant = lazy(() => import('./pages/Assistant.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 
 const TABS = [
-  { id: 'schedule', label: 'Графік', icon: CalendarDays },
-  { id: 'salary', label: 'Зарплата', icon: Wallet },
-  { id: 'cash', label: 'Каса', icon: Calculator },
-  { id: 'assistant', label: 'Помічник', icon: MessageCircle },
-  { id: 'settings', label: 'Меню', icon: Settings },
+  { id: 'schedule', label: L('Календар'), short: L('Графік'), icon: CalendarIcon },
+  { id: 'salary', label: L('Статистика'), short: L('Стат'), icon: BarChart3 },
+  { id: 'cash', label: L('Каса / Z-звіт'), short: L('Каса'), icon: Calculator },
+  { id: 'assistant', label: L('АІ-помічник'), short: L('АІ'), icon: Sparkles },
+  { id: 'settings', label: L('Налаштування'), short: L('Меню'), icon: Settings },
 ];
 
-function Splash({ text = 'Заварюємо…', children }) {
+function Splash({ text = t('Заварюємо BaristaFlow...'), children }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-      <Coffee className="size-10 text-accent-ink" />
+      <Coffee className="size-12 animate-bounce text-accent-ink" />
       <p className="text-dim">{text}</p>
       {children}
     </main>
@@ -61,7 +63,7 @@ function useOnline() {
   return online;
 }
 
-function Main({ user, look, setLook }) {
+function Main({ user, look, setLook, lang, onLang }) {
   const toast = useToast();
   const today = useToday();
   const online = useOnline();
@@ -75,6 +77,7 @@ function Main({ user, look, setLook }) {
   const [day, setDay] = useState(null);
   const [messages, setMessages] = useState([]);
   const [unsynced, setUnsynced] = useState(false);
+  const [sheet, setSheet] = useState(null); // 'install' | 'look'
 
   const actions = useMemo(() => makeActions(user.uid, 'self', (m) => toast(m, 'error')), [user.uid, toast]);
   const { settings, status } = data;
@@ -94,12 +97,19 @@ function Main({ user, look, setLook }) {
     if (status === 'ready' && settings.theme) setLook({ theme: settings.theme, seasonOverride: settings.seasonOverride || 'auto' });
   }, [status, settings.theme, settings.seasonOverride, setLook]);
 
+  useEffect(() => { if (status === 'ready' && settings.lang) onLang(settings.lang); }, [status, settings.lang, onLang]);
+  useEffect(() => {
+    if (status !== 'missing' || !pending.settings) return;
+    actions.saveSettings(pending.settings);
+    pending.settings = null;
+  }, [status, actions]);
+
   // Контакти для адміна. Суми сюди не пишемо: адмін-панель рахує їх із самих змін.
-  const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '']);
+  const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '', settings.age || '']);
   useEffect(() => {
     if (status !== 'ready' || !settings.userName || blocked) return;
-    const [userName, phone, coffeeShopName] = JSON.parse(contact);
-    setDoc(paths.registry(user.uid), { userName, phone, coffeeShopName, email: user.email || '', lastActive: new Date().toISOString() }, { merge: true })
+    const [userName, phone, coffeeShopName, age] = JSON.parse(contact);
+    setDoc(paths.registry(user.uid), { userName, phone, coffeeShopName, age, email: user.email || '', lastActive: new Date().toISOString() }, { merge: true })
       .catch((err) => console.warn('Реєстр не оновлено:', err.code));
   }, [status, contact, blocked, settings.userName, user]);
 
@@ -114,14 +124,15 @@ function Main({ user, look, setLook }) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
         <Ban className="size-10 text-bad" />
-        <h1 className="text-xl font-bold">Доступ призупинено</h1>
-        <p className="max-w-xs text-sm text-dim">Адміністратор заблокував цей акаунт. Ваші записи збережені. Щоб повернути доступ, зверніться до адміністратора.</p>
-        <button type="button" className="btn btn-quiet mt-2" onClick={logoutAndWipe}>Вийти</button>
+        <h1 className="text-xl font-bold">{t('Доступ призупинено')}</h1>
+        <p className="max-w-xs text-sm text-dim">{t('Адміністратор заблокував цей акаунт. Ваші записи збережені. Щоб повернути доступ, зверніться до адміністратора.')}</p>
+        <button type="button" className="btn btn-quiet mt-2" onClick={logoutAndWipe}>{t('Вийти')}</button>
       </main>
     );
   }
-  if (status === 'loading') return <Splash text={online ? undefined : 'Немає інтернету. Чекаю на зв’язок, щоб завантажити дані.'} />;
-  if (status === 'denied') return <Splash text="База не дала доступу до вашого профілю. Оновіть сторінку або увійдіть ще раз."><button type="button" className="btn btn-quiet" onClick={logoutAndWipe}>Вийти</button></Splash>;
+  if (status === 'loading') return <Splash text={online ? undefined : t('Немає інтернету. Чекаю на зв’язок, щоб завантажити дані.')} />;
+  if (status === 'denied') return <Splash text={t('База не дала доступу до вашого профілю. Оновіть сторінку або увійдіть ще раз.')}><button type="button" className="btn btn-quiet" onClick={logoutAndWipe}>{t('Вийти')}</button></Splash>;
+  if (status === 'missing' && pending.settings) return <Splash />;
   if (status === 'missing' || !settings.userName) return <Onboarding user={user} today={today} onSave={actions.saveSettings} onLogout={logoutAndWipe} />;
 
   const showDev = tab === 'admin' && devOpen && isAdmin;
@@ -129,54 +140,101 @@ function Main({ user, look, setLook }) {
   const highlighted = showDev ? 'settings' : active;
   const shared = { data, actions, today, month, setMonth, openDay, goTo };
 
+  const prefs = {
+    look, lang,
+    onLook: (patch) => { setLook(patch); actions.saveSettings({ theme: look.theme, seasonOverride: look.choice, ...patch }); },
+    onLang: (next) => { onLang(next); actions.saveSettings({ lang: next }); },
+  };
+  const other = LANGS[(LANGS.findIndex((l) => l.id === lang) + 1) % LANGS.length];
+  const quick = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-sunken text-xs font-semibold hover:border-accent';
+  const langButton = (extra) => <button type="button" className={`${quick} ${extra}`} aria-label={other.label} title={other.label} onClick={() => prefs.onLang(other.id)}>{other.short}</button>;
+  const logo = <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent shadow-md"><Coffee className="size-5" /></span>;
+
   return (
     <div className="md:flex">
-      <nav aria-label="Розділи" className="no-print sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line p-4 md:flex">
-        <div className="mb-6 flex items-center gap-3 px-2 pt-1">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent"><Coffee className="size-5" /></span>
-          <span className="min-w-0"><b className="block leading-tight">BaristaFlow</b><span className="block truncate text-sm text-dim">{settings.userName}</span></span>
+      <nav aria-label={t('Розділи')} className="no-print sticky top-0 hidden h-dvh w-64 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 md:flex">
+        <div className="mb-8 flex items-center gap-3 px-2">
+          {logo}
+          <span className="min-w-0"><b className="block leading-tight">BaristaFlow</b><span className="block truncate text-xs text-dim">{settings.userName}</span></span>
         </div>
-        <div className="space-y-1">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" aria-current={highlighted === t.id ? 'page' : undefined} onClick={() => goTo(t.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors ${highlighted === t.id ? 'bg-accent text-on-accent' : 'text-dim hover:bg-surface hover:text-ink'}`}>
-              <t.icon className="size-5" /> {t.label}
+        <div className="flex-1 space-y-1.5">
+          {TABS.map((x) => (
+            <button key={x.id} type="button" aria-current={highlighted === x.id ? 'page' : undefined} onClick={() => goTo(x.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors ${highlighted === x.id ? 'bg-accent text-on-accent shadow-sm' : 'text-dim hover:bg-accent/10 hover:text-ink'}`}>
+              <x.icon className="size-4" /> {t(x.label)}
             </button>
           ))}
         </div>
+        <div className="mt-4 space-y-2 border-t border-line pt-4">
+          <button type="button" className={`${quick} w-full justify-start px-3`} onClick={() => setSheet('install')}><Smartphone className="size-4 text-accent-ink" /> {t('Встановити на телефон')}</button>
+          <div className="flex gap-2">
+            <button type="button" className={`${quick} flex-1`} onClick={() => setSheet('look')}><Palette className="size-4 text-accent-ink" /> {t('Теми')}</button>
+            {langButton('w-11')}
+            <button type="button" className={`${quick} w-11 text-bad`} aria-label={t('Вийти')} title={t('Вийти')} onClick={logout}><LogOut className="size-4" /></button>
+          </div>
+          <div className="flex items-center justify-between pt-1 text-xs text-dim">
+            <span>by NuBase_3D</span>
+            <a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 hover:text-accent-ink"><Heart className="size-3" /> {t('Підтримати')}</a>
+          </div>
+        </div>
       </nav>
 
-      <main className="mx-auto w-full max-w-6xl min-w-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28 sm:px-5 md:py-5">
-        {!online && <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-warn/40 px-4 py-2.5 text-sm text-warn"><WifiOff className="size-4 shrink-0" /> Немає інтернету. Записи збережуться на пристрої й надішлються пізніше.</p>}
-        <Suspense fallback={<p className="p-10 text-center text-dim">Завантажую…</p>}>
-          {active === 'schedule' && <Schedule {...shared} season={look.season} />}
-          {active === 'salary' && <Salary {...shared} />}
-          {active === 'cash' && <Cash {...shared} />}
-          {active === 'assistant' && <Assistant data={data} today={today} messages={messages} setMessages={setMessages} />}
-          {active === 'settings' && <SettingsPage {...shared} user={user} look={look} onLook={(patch) => { setLook(patch); actions.saveSettings({ theme: look.theme, seasonOverride: look.choice, ...patch }); }} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
-          {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
-        </Suspense>
-      </main>
+      <div className="min-w-0 flex-1">
+        <header className="no-print sticky top-0 z-30 border-b border-line bg-page/90 pt-[env(safe-area-inset-top)] backdrop-blur-lg md:hidden">
+          <div className="flex h-14 items-center justify-between px-4">
+            <span className="flex items-center gap-2.5 text-sm font-bold"><span className="flex size-8 items-center justify-center rounded-lg bg-accent text-on-accent"><Coffee className="size-4" /></span>BaristaFlow</span>
+            <span className="flex items-center gap-1.5">
+              <button type="button" className={`${quick} w-10`} aria-label={t('Встановити на телефон')} onClick={() => setSheet('install')}><Smartphone className="size-4 text-accent-ink" /></button>
+              <button type="button" className={`${quick} w-10`} aria-label={t('Теми')} onClick={() => setSheet('look')}><Palette className="size-4 text-accent-ink" /></button>
+              {langButton('w-10')}
+            </span>
+          </div>
+        </header>
 
-      <nav aria-label="Розділи" className="no-print fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:hidden">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" aria-current={highlighted === t.id ? 'page' : undefined} onClick={() => goTo(t.id)} className={`flex min-h-13 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${highlighted === t.id ? 'text-accent-ink' : 'text-dim'}`}>
-            <t.icon className="size-5" strokeWidth={highlighted === t.id ? 2.4 : 1.8} /> {t.label}
+        <main className="mx-auto w-full max-w-5xl min-w-0 px-3 pt-4 pb-28 sm:px-4 md:py-5">
+          {!online && <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-warn/40 bg-surface px-4 py-2.5 text-sm text-warn"><WifiOff className="size-4 shrink-0" /> {t('Немає інтернету. Записи збережуться на пристрої й надішлються пізніше.')}</p>}
+          <Suspense fallback={<p className="p-10 text-center text-dim">{t('Завантажую…')}</p>}>
+            {active === 'schedule' && <Schedule {...shared} season={look.season} />}
+            {active === 'salary' && <Salary {...shared} />}
+            {active === 'cash' && <Cash {...shared} />}
+            {active === 'assistant' && <Assistant data={data} today={today} messages={messages} setMessages={setMessages} />}
+            {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
+            {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
+          </Suspense>
+          {active === 'settings' && <p className="mt-5 flex items-center justify-center gap-4 text-xs text-dim md:hidden"><span>by NuBase_3D</span><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1"><Heart className="size-3" /> {t('Підтримати')}</a></p>}
+        </main>
+      </div>
+
+      <nav aria-label={t('Розділи')} className="no-print fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface/95 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-lg md:hidden">
+        {TABS.map((x) => (
+          <button key={x.id} type="button" aria-current={highlighted === x.id ? 'page' : undefined} onClick={() => goTo(x.id)} className={`flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[0.6875rem] font-medium ${highlighted === x.id ? 'bg-accent/12 text-accent-ink' : 'text-dim'}`}>
+            <x.icon className="size-4.5" /> {t(x.short)}
           </button>
         ))}
       </nav>
 
+      {sheet === 'look' && <Sheet title={t('Оформлення та мова')} onClose={() => setSheet(null)}><LookSettings {...prefs} today={today} /></Sheet>}
+      {sheet === 'install' && (
+        <Sheet title={t('На телефон як додаток')} onClose={() => setSheet(null)}>
+          <div className="space-y-3 text-sm">
+            <p>{t('iPhone (Safari): «Поділитися», потім «На початковий екран».')}</p>
+            <p>{t('Android (Chrome): меню ⋮, потім «Встановити застосунок».')}</p>
+            <p className="text-dim">{t('Застосунок приймає записи навіть без інтернету й надішле їх, щойно зʼявиться звʼязок.')}</p>
+            <button type="button" className="btn btn-primary w-full" onClick={() => setSheet(null)}>{t('Зрозуміло')}</button>
+          </div>
+        </Sheet>
+      )}
       {day && (
         <DayModal key={day.key} day={day.key} prefill={day.prefill} settings={settings} shifts={data.shifts} onClose={() => setDay(null)}
-          onSave={(k, s) => { actions.saveShift(k, s); toast('Записано'); }}
-          onReset={(k) => { actions.resetShift(k); toast('Запис стерто'); }} />
+          onSave={(k, s) => { actions.saveShift(k, s); toast(t('Записано')); }}
+          onReset={(k) => { actions.resetShift(k); toast(t('Запис стерто')); }} />
       )}
       {devLogin && <DevLogin user={user} isAdmin={isAdmin} onClose={() => setDevLogin(false)} onUnlock={() => { setDevLogin(false); setDevOpen(true); goTo('admin'); }} />}
       {unsynced && (
-        <Sheet title="Є незбережені записи" onClose={() => setUnsynced(false)}>
-          <p className="mb-5 text-sm">Частина записів ще не дійшла до сервера, бо немає зв'язку. Якщо вийти зараз, вони зникнуть.</p>
+        <Sheet title={t('Є незбережені записи')} onClose={() => setUnsynced(false)}>
+          <p className="mb-5 text-sm">{t('Частина записів ще не дійшла до сервера, бо немає звʼязку. Якщо вийти зараз, вони зникнуть.')}</p>
           <div className="space-y-2">
-            <button type="button" className="btn btn-primary w-full" onClick={() => setUnsynced(false)}>Залишитися</button>
-            <button type="button" className="btn btn-danger w-full" onClick={logoutAndWipe}>Вийти і втратити записи</button>
+            <button type="button" className="btn btn-primary w-full" onClick={() => setUnsynced(false)}>{t('Залишитися')}</button>
+            <button type="button" className="btn btn-danger w-full" onClick={logoutAndWipe}>{t('Вийти і втратити записи')}</button>
           </div>
         </Sheet>
       )}
@@ -185,6 +243,14 @@ function Main({ user, look, setLook }) {
 }
 
 export default function App() {
+  const [lang, setLangState] = useState(() => localStorage.getItem('bf:lang') || 'uk');
+  setLang(lang); // t() читає мову під час показу, тож ставимо її до дочірніх компонентів
+  const onLang = useCallback((next) => {
+    setLang(next);
+    localStorage.setItem('bf:lang', getLang());
+    setLangState(getLang());
+  }, []);
+  useEffect(() => { document.documentElement.lang = lang; auth.languageCode = lang; }, [lang]);
   const [user, setUser] = useState(undefined);
   const today = useToday();
   const [picked, setPicked] = useState(() => ({ theme: localStorage.getItem('bf:theme') || 'season', seasonOverride: localStorage.getItem('bf:season') || 'auto' }));
@@ -204,7 +270,7 @@ export default function App() {
   return (
     <ToastProvider>
       <SeasonBackdrop season={look.season} />
-      {user === undefined ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} /> : <Auth />}
+      {user === undefined ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : <Auth today={today} lang={lang} onLang={onLang} />}
     </ToastProvider>
   );
 }

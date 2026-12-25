@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { X } from 'lucide-react';
 import { addDays, dayLabel, monthOf } from '../lib/dates.js';
+import { L, t as tr } from '../lib/i18n.js';
 import { calcBonus, changeSchedule, changeTerms, pickSchedule, pickTerms, toNumber, uah } from '../lib/payroll.js';
 import { Field, MoneyInput } from './ui.jsx';
 
 const MODES = [
-  { id: 'ladder', label: 'Шкала: більша каса, більший %' },
-  { id: 'single', label: 'Один % від каси' },
-  { id: 'overThreshold', label: '% із суми понад поріг' },
-  { id: 'tiered', label: 'Два рівні: до порогу і після' },
-  { id: 'none', label: 'Без відсотка, лише ставка' },
+  { id: 'ladder', label: L('Шкала (драбинка)') },
+  { id: 'none', label: L('Без % (тільки ставка)') },
+  { id: 'single', label: L('Фіксований %') },
+  { id: 'tiered', label: L('Два рівні') },
+  { id: 'overThreshold', label: L('% понад поріг') },
 ];
 const show = (n) => String(n ?? '').replace('.', ',');
 
@@ -19,25 +20,27 @@ function EffectiveFrom({ value, onChange, today }) {
   const preset = ['today', 'month', 'all'].includes(value.kind) ? value.kind : 'date';
   return (
     <div className="space-y-2">
-      <Field label="З якого дня діє">
+      <Field label={tr('З якого дня діє')}>
         <select className="field" value={preset} onChange={(e) => onChange({ kind: e.target.value, date: value.date || today })}>
-          <option value="today">Від сьогодні, {dayLabel(today)}</option>
-          <option value="month">Від початку місяця, {dayLabel(monthStart)}</option>
-          <option value="date">Від обраної дати</option>
-          <option value="all">Для всіх змін, також минулих</option>
+          <option value="today">{tr('Від сьогодні, {0}', dayLabel(today))}</option>
+          <option value="month">{tr('Від початку місяця, {0}', dayLabel(monthStart))}</option>
+          <option value="date">{tr('Від обраної дати')}</option>
+          <option value="all">{tr('Для всіх змін, також минулих')}</option>
         </select>
       </Field>
       {preset === 'date' && (
-        <input type="date" required aria-label="Дата початку дії" className="field" value={value.date} onChange={(e) => onChange({ kind: 'date', date: e.target.value })} />
+        <input type="date" required aria-label={tr('Дата початку дії')} className="field" value={value.date} onChange={(e) => onChange({ kind: 'date', date: e.target.value })} />
       )}
-      {preset === 'all' && <p className="text-xs text-warn">Перерахує зарплату за всі минулі місяці.</p>}
+      {preset === 'all' && <p className="text-xs text-warn">{tr('Перерахує зарплату за всі минулі місяці.')}</p>}
     </div>
   );
 }
 const resolveFrom = (v, today) =>
   v.kind === 'all' ? null : v.kind === 'month' ? `${monthOf(today)}-01` : v.kind === 'date' ? v.date : today;
 
-export function PayTermsForm({ settings, today, onSave }) {
+// startDate вмикає поле «Дата початку роботи» (сторінка налаштувань).
+export function PayTermsForm({ settings, today, onSave, startDate }) {
+  const [start, setStart] = useState(startDate || '');
   const [t, setT] = useState(() => {
     const p = pickTerms(settings);
     return {
@@ -68,54 +71,61 @@ export function PayTermsForm({ settings, today, onSave }) {
   if (!clean.bonusTiers.length) clean.bonusTiers = [{ min: 0, percent: 0 }];
 
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave(changeTerms(settings, clean, resolveFrom(from, today))); }}>
-      <Field label="Ставка за зміну, ₴"><MoneyInput value={t.baseRate} onChange={(v) => set({ baseRate: v })} required /></Field>
-      <Field label="Відсоток від каси">
-        <select className="field" value={t.bonusMode} onChange={(e) => set({ bonusMode: e.target.value })}>
-          {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-        </select>
-      </Field>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...changeTerms(settings, clean, resolveFrom(from, today)), ...(startDate === undefined ? {} : { workStartDate: start }) }); }}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={tr('Базова ставка за зміну, ₴')}><MoneyInput value={t.baseRate} onChange={(v) => set({ baseRate: v })} required /></Field>
+        {startDate !== undefined && <Field label={tr('Дата початку роботи')}><input type="date" className="field" value={start} onChange={(e) => setStart(e.target.value)} /></Field>}
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium">{tr('Режим бонусу від каси')}</p>
+        <div role="radiogroup" aria-label={tr('Режим бонусу від каси')} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {MODES.map((m) => (
+            <button key={m.id} type="button" role="radio" aria-checked={t.bonusMode === m.id} onClick={() => set({ bonusMode: m.id })} className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-medium sm:text-sm ${t.bonusMode === m.id ? 'border-accent bg-accent/18 text-accent-ink' : 'border-line bg-sunken hover:border-accent'}`}>{tr(m.label)}</button>
+          ))}
+        </div>
+      </div>
 
       {t.bonusMode === 'ladder' && (
-        <div className="space-y-2">
-          <div className="grid grid-cols-[1fr_1fr_2.75rem] gap-2 text-xs text-dim"><span>Каса від, ₴</span><span>Відсоток, %</span></div>
+        <div className="space-y-2 rounded-2xl border border-line bg-sunken p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold">{tr('Рівні відсотка від каси:')}</span>
+            <button type="button" className="btn btn-primary min-h-9 px-3 text-xs" disabled={t.bonusTiers.length >= 10} onClick={() => set({ bonusTiers: [...t.bonusTiers, { min: '', percent: '' }] })}>{tr('+ Додати рівень')}</button>
+          </div>
+          <div className="grid grid-cols-[1fr_1fr_2.75rem] gap-2 text-xs text-dim"><span>{tr('Від каси (₴)')}</span><span>{tr('Бонус (%)')}</span></div>
           {t.bonusTiers.map((tier, i) => (
             <div key={i} className="grid grid-cols-[1fr_1fr_2.75rem] gap-2">
-              <MoneyInput aria-label={`Рівень ${i + 1}, каса від`} value={tier.min} onChange={(v) => setTier(i, { min: v })} />
-              <MoneyInput aria-label={`Рівень ${i + 1}, відсоток`} value={tier.percent} onChange={(v) => setTier(i, { percent: v })} />
-              <button type="button" className="icon-btn" aria-label={`Видалити рівень ${i + 1}`} disabled={t.bonusTiers.length < 2} onClick={() => set({ bonusTiers: t.bonusTiers.filter((_, j) => j !== i) })}><Trash2 className="size-4" /></button>
+              <MoneyInput aria-label={tr('Рівень {0}, від каси', i + 1)} value={tier.min} onChange={(v) => setTier(i, { min: v })} />
+              <MoneyInput aria-label={tr('Рівень {0}, відсоток', i + 1)} value={tier.percent} onChange={(v) => setTier(i, { percent: v })} />
+              <button type="button" className="icon-btn border border-bad/30 text-bad" aria-label={tr('Видалити рівень {0}', i + 1)} disabled={t.bonusTiers.length < 2} onClick={() => set({ bonusTiers: t.bonusTiers.filter((_, j) => j !== i) })}><X className="size-4" /></button>
             </div>
           ))}
-          {t.bonusTiers.length < 10 && (
-            <button type="button" className="btn btn-quiet w-full" onClick={() => set({ bonusTiers: [...t.bonusTiers, { min: '', percent: '' }] })}><Plus className="size-4" /> Додати рівень</button>
-          )}
         </div>
       )}
-      {t.bonusMode === 'single' && <Field label="Відсоток, %"><MoneyInput value={t.singlePercent} onChange={(v) => set({ singlePercent: v })} /></Field>}
+      {t.bonusMode === 'single' && <Field label={tr('Відсоток від каси, %')}><MoneyInput value={t.singlePercent} onChange={(v) => set({ singlePercent: v })} /></Field>}
       {(t.bonusMode === 'tiered' || t.bonusMode === 'overThreshold') && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Поріг каси, ₴"><MoneyInput value={t.tierThreshold} onChange={(v) => set({ tierThreshold: v })} /></Field>
-          {t.bonusMode === 'tiered' && <Field label="До порогу, %"><MoneyInput value={t.tierLowPercent} onChange={(v) => set({ tierLowPercent: v })} /></Field>}
-          <Field label={t.bonusMode === 'tiered' ? 'Від порогу, %' : 'Понад поріг, %'}><MoneyInput value={t.tierHighPercent} onChange={(v) => set({ tierHighPercent: v })} /></Field>
+          <Field label={tr('Поріг каси, ₴')}><MoneyInput value={t.tierThreshold} onChange={(v) => set({ tierThreshold: v })} /></Field>
+          {t.bonusMode === 'tiered' && <Field label={tr('% до порогу')}><MoneyInput value={t.tierLowPercent} onChange={(v) => set({ tierLowPercent: v })} /></Field>}
+          <Field label={t.bonusMode === 'tiered' ? tr('% від порогу і вище') : tr('% понад поріг')}><MoneyInput value={t.tierHighPercent} onChange={(v) => set({ tierHighPercent: v })} /></Field>
         </div>
       )}
       {t.bonusMode !== 'none' && (
         <>
-          <Field label="На скількох барист ділиться відсоток">
+          <Field label={tr('На скількох барист ділиться бонус')}>
             <select className="field" value={t.bonusSplit} onChange={(e) => set({ bonusSplit: e.target.value })}>
-              <option value="1">Увесь мій</option><option value="2">На двох</option><option value="3">На трьох</option><option value="4">На чотирьох</option>
+              <option value="1">{tr('Увесь мій')}</option><option value="2">{tr('На двох')}</option><option value="3">{tr('На трьох')}</option><option value="4">{tr('На чотирьох')}</option>
             </select>
           </Field>
-          <div className="space-y-1 rounded-xl bg-sunken p-4 text-sm">
+          <div className="space-y-1 rounded-2xl border border-line bg-sunken p-4 text-sm">
             {[25000, 35000, 45000].map((r) => {
               const b = calcBonus(r, clean).bonus;
-              return <div key={r} className="flex justify-between gap-3"><span className="text-dim">Каса {uah(r)}</span><span>{uah(clean.baseRate + b)} за зміну</span></div>;
+              return <div key={r} className="flex justify-between gap-3"><span className="text-dim">{tr('Каса {0}', uah(r))}</span><span>{tr('{0} за зміну', uah(clean.baseRate + b))}</span></div>;
             })}
           </div>
         </>
       )}
       <EffectiveFrom value={from} onChange={setFrom} today={today} />
-      <button type="submit" className="btn btn-primary w-full">Зберегти умови оплати</button>
+      <button type="submit" className="btn btn-primary w-full">{tr('Зберегти налаштування')}</button>
     </form>
   );
 }
@@ -131,12 +141,12 @@ export function ScheduleForm({ settings, today, onSave }) {
   const options = PATTERNS.includes(pattern) ? PATTERNS : [pattern, ...PATTERNS];
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave(changeSchedule(settings, { anchorDate: anchor, on, off }, resolveFrom(from, today))); }}>
-      <Field label="Скільки працюєте / відпочиваєте">
+      <Field label={tr('Скільки працюєте / відпочиваєте')}>
         <select className="field" value={pattern} onChange={(e) => setPattern(e.target.value)}>
-          {options.map((p) => <option key={p} value={p}>{p.replace('/', ' через ')}</option>)}
+          {options.map((p) => <option key={p} value={p}>{p.replace('/', tr(' через '))}</option>)}
         </select>
       </Field>
-      <Field label="Перший робочий день у циклі" hint="Будь-який день, з якого починається ваша серія змін.">
+      <Field label={tr('Перший робочий день у циклі')} hint={tr('Будь-який день, з якого починається ваша серія змін.')}>
         <input type="date" required className="field" value={anchor} onChange={(e) => setAnchor(e.target.value)} />
       </Field>
       {anchor && (
@@ -148,7 +158,7 @@ export function ScheduleForm({ settings, today, onSave }) {
         </div>
       )}
       <EffectiveFrom value={from} onChange={setFrom} today={today} />
-      <button type="submit" className="btn btn-primary w-full">Застосувати графік</button>
+      <button type="submit" className="btn btn-primary w-full">{tr('Застосувати графік')}</button>
     </form>
   );
 }

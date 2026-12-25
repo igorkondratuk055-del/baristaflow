@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Send } from 'lucide-react';
+import { Send, Sparkles } from 'lucide-react';
 import { auth } from '../firebase.js';
+import { L, t } from '../lib/i18n.js';
 import { buildContext, localAnswer, moneyFacts, SUGGESTIONS } from '../lib/assistant.js';
 
 const WHY = {
-  offline: 'Немає інтернету. Відповідь із пам’яті застосунку.',
-  limit: 'Забагато запитань поспіль. Відповідь із пам’яті застосунку, ШІ повернеться за хвилину.',
-  other: 'ШІ зараз недоступний. Відповідь із пам’яті застосунку.',
+  offline: L('Немає інтернету. Відповідь із пам’яті застосунку.'),
+  limit: L('Забагато запитань поспіль. Відповідь із пам’яті застосунку, ШІ повернеться за хвилину.'),
+  other: L('ШІ зараз недоступний. Відповідь із пам’яті застосунку.'),
 };
 
 // Ключ ШІ є лише на сервері. Сервер відповідає тільки тим, хто увійшов.
@@ -52,29 +53,26 @@ export default function Assistant({ data, today, messages, setMessages }) {
   };
 
   return (
-    <section className="card flex h-[calc(100dvh-10.5rem)] min-h-96 flex-col overflow-hidden md:h-[calc(100dvh-2.5rem)]" aria-label="Помічник баристи">
-      <div className="border-b border-line px-5 py-4">
-        <h1 className="font-bold">Помічник баристи</h1>
-        <p className="text-sm text-dim">ШІ, який знає рецепти, каву, роботу за баром і вашу зарплату.</p>
+    <section className="card flex h-[calc(100dvh-11.5rem)] min-h-96 flex-col overflow-hidden md:h-[calc(100dvh-3.5rem)] md:max-h-[50rem]" aria-label={t('АІ-помічник баристи')}>
+      <div className="flex items-center gap-3 border-b border-line p-4">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent"><Sparkles className="size-5" /></span>
+        <div><h1 className="font-bold">{t('АІ-помічник баристи')}</h1><p className="text-xs text-dim">{t('Знає рецепти, каву, ваш графік, касу та зарплату')}</p></div>
+      </div>
+      <div className="no-scrollbar flex shrink-0 gap-2 overflow-x-auto px-4 pt-3 pb-2">
+        {SUGGESTIONS.map((q) => <button key={q} type="button" disabled={busy} className="min-h-10 rounded-full border border-line bg-sunken px-3.5 text-xs whitespace-nowrap hover:border-accent" onClick={() => send(t(q))}>{t(q)}</button>)}
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-live="polite">
-        {messages.length === 0 && (
-          <div className="flex h-full flex-col justify-end gap-2">
-            <p className="mb-1 text-sm text-dim">Можна почати з цього:</p>
-            {SUGGESTIONS.map((q) => <button key={q} type="button" className="btn btn-quiet h-auto justify-start py-2.5 text-left font-medium" onClick={() => send(q)}>{q}</button>)}
-          </div>
-        )}
-        {messages.map((m, i) => (
+        {[{ role: 'model', text: t('Привіт! Я ваш АІ-помічник ☕ Питайте про рецепти, помел, молоко, гостей, графік, касу чи зарплату.') }, ...messages].map((m, i) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : ''}`}>
-            <p className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${m.role === 'user' ? 'rounded-br-md bg-accent text-on-accent' : 'rounded-bl-md bg-sunken'}`}><Rich text={m.text} />{m.note && <span className="mt-2 block text-xs text-dim">{m.note}</span>}</p>
+            <p className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${m.role === 'user' ? 'rounded-br-sm bg-accent text-on-accent' : 'rounded-bl-sm border border-line bg-sunken'}`}><Rich text={m.text} />{m.note && <span className="mt-2 block text-xs text-dim">{t(m.note)}</span>}</p>
           </div>
         ))}
-        {busy && <p className="animate-pulse text-sm text-dim">Думаю…</p>}
+        {busy && <p className="w-max animate-pulse rounded-2xl border border-line bg-sunken px-4 py-2.5 text-sm">{t('Думаю... ☕')}</p>}
         <div ref={end} />
       </div>
       <form className="flex gap-2 border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <input className="field" aria-label="Ваше запитання" placeholder="Рецепт, помел, гість, зарплата…" maxLength={600} value={input} onChange={(e) => setInput(e.target.value)} />
-        <button className="btn btn-primary w-12 shrink-0 px-0" aria-label="Надіслати" disabled={busy || !input.trim()}><Send className="size-5" /></button>
+        <input className="field" aria-label={t('Ваше запитання')} placeholder={t('Рецепт, помел, гість, зарплата...')} maxLength={600} value={input} onChange={(e) => setInput(e.target.value)} />
+        <button className="btn btn-primary w-12 shrink-0 px-0" aria-label={t('Надіслати')} disabled={busy || !input.trim()}><Send className="size-5" /></button>
       </form>
     </section>
   );

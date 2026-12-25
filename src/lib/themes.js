@@ -1,23 +1,32 @@
+import { L } from './i18n.js';
+
 // 'season' бере кольори з поточної пори року. Решта тем сталі.
 export const THEMES = [
-  { id: 'season', label: 'За порою року' },
-  { id: 'dark', label: 'Еспресо' },
-  { id: 'black', label: 'Чорна' },
-  { id: 'light', label: 'Крем-лате' },
-  { id: 'matcha', label: 'Матча' },
-  { id: 'berry', label: 'Ягідний раф' },
-  { id: 'hazelnut', label: 'Золотий горіх' },
-  { id: 'snow', label: 'Сніжна казка' },
+  { id: 'season', label: L('За порою року') },
+  { id: 'dark', label: L('Еспресо') },
+  { id: 'black', label: L('Чорна') },
+  { id: 'light', label: L('Крем-лате') },
+  { id: 'matcha', label: L('Матча') },
+  { id: 'berry', label: L('Ягідний раф') },
+  { id: 'hazelnut', label: L('Золотий горіх') },
+  { id: 'snow', label: L('Сніжна казка') },
 ];
 
 export const SEASONS = [
-  { id: 'auto', label: 'Авто' },
-  { id: 'winter', label: 'Зима' },
-  { id: 'spring', label: 'Весна' },
-  { id: 'summer', label: 'Літо' },
-  { id: 'autumn', label: 'Осінь' },
-  { id: 'off', label: 'Без неї' },
+  { id: 'auto', label: L('Авто') },
+  { id: 'winter', label: L('Зима') },
+  { id: 'spring', label: L('Весна') },
+  { id: 'summer', label: L('Літо') },
+  { id: 'autumn', label: L('Осінь') },
+  { id: 'off', label: L('Без неї') },
 ];
+
+export const GREETINGS = {
+  winter: L('Гарної зимової зміни! ❄️'),
+  spring: L('Весняного настрою на зміні! 🌸'),
+  summer: L('Сонячного та легкого дня! ☀️'),
+  autumn: L('Теплого еспресо та кориці! 🍁'),
+};
 
 export function seasonOf(dateKey) {
   const month = Number(dateKey.slice(5, 7));
