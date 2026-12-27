@@ -1,5 +1,12 @@
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, signOut } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  connectAuthEmulator,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  signOut,
+} from 'firebase/auth';
 import {
   clearIndexedDbPersistence,
   collection,
@@ -17,7 +24,10 @@ export const app = initializeApp(
   USE_EMULATORS ? { ...firebaseConfig, projectId: 'demo-baristaflow' } : firebaseConfig
 );
 
-export const auth = getAuth(app);
+// Те саме, що getAuth, але без входу через спливні вікна: він тягнув би на сторінку сторонній скрипт Google.
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+});
 
 // Локальний кеш: у кав'ярні без інтернету записи не губляться.
 export const db = initializeFirestore(app, {

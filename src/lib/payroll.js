@@ -38,11 +38,13 @@ export const DEFAULT_TERMS = {
 const TERM_KEYS = Object.keys(DEFAULT_TERMS);
 
 export function pickTerms(source) {
-  return Object.fromEntries(TERM_KEYS.map((k) => [k, source?.[k] ?? DEFAULT_TERMS[k]]));
+  const terms = Object.fromEntries(TERM_KEYS.map((k) => [k, source?.[k] ?? DEFAULT_TERMS[k]]));
+  const tiers = Array.isArray(terms.bonusTiers) ? terms.bonusTiers.filter((x) => x && typeof x === 'object') : [];
+  return { ...terms, bonusTiers: tiers.length ? tiers : DEFAULT_TERMS.bonusTiers };
 }
 export function pickSchedule(source) {
   return {
-    anchorDate: source?.anchorDate || '',
+    anchorDate: typeof source?.anchorDate === 'string' ? source.anchorDate : '',
     on: Number(source?.on ?? source?.scheduleOn) || 2,
     off: Number(source?.off ?? source?.scheduleOff) || 2,
   };
@@ -50,8 +52,10 @@ export function pickSchedule(source) {
 
 // Історія умов: останній запис, що почав діяти не пізніше цього дня.
 function versionAt(history, key) {
-  if (!Array.isArray(history) || history.length === 0) return null;
-  const sorted = [...history].sort((a, b) => a.from.localeCompare(b.from));
+  // Зіпсований запис у базі не має валити екран, зокрема адмінку, де відкривають чужі картки.
+  const valid = Array.isArray(history) ? history.filter((v) => typeof v?.from === 'string') : [];
+  if (!valid.length) return null;
+  const sorted = valid.sort((a, b) => a.from.localeCompare(b.from));
   return sorted.filter((v) => v.from <= key).pop() || sorted[0];
 }
 export const termsAt = (settings, key) => pickTerms(versionAt(settings.payHistory, key) || settings);

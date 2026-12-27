@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { firebaseConfig } from '../src/config.js';
+import { APP_ID, firebaseConfig } from '../src/config.js';
 import { PERSONA } from './prompt.js';
 
 // Спершу найкраща, другою найшвидша. У кожної свій безкоштовний денний ліміт.
@@ -7,14 +7,6 @@ const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash',
 const HEDGE = 3500;
 const TIMEOUT = 35_000;
 const LIMITS = { minute: 8, day: 80 };
-// Сталі запитання для перевірки, чи ШІ живий. Дані в останньому вигадані.
-export const CHECKS = [
-  { question: 'Як приготувати матча лате на 300 мл?' },
-  { question: 'Еспресо кислить: 18 г, вихід 40 г за 19 секунд. Що робити?' },
-  { question: 'Придумай зимовий авторський напій для меню кавʼярні' },
-  { question: 'Скільки я заробив цього місяця і з чого це складається?', facts: 'Сьогодні 2026-12-25. Суми в гривнях.\nУмови: ставка 1330 за зміну, бонус від каси.\n2026-12: зароблено 14300, ставка 13300, від каси 1000, каса 200000, чайові 900, змін 10, попереду змін 3.' },
-];
-
 const project = firebaseConfig.projectId;
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 
@@ -33,6 +25,20 @@ export async function verifyUser(header, keys = googleKeys) {
   } catch {
     throw new HttpError(401, 'login');
   }
+}
+
+// Заблокований акаунт не витрачає ліміт ШІ. Реєстр читаємо токеном самої людини: чужого він не відкриє.
+// Якщо база мовчить, не заважаємо: блокування даних однаково тримають правила Firestore.
+export async function checkNotBlocked(uid, header, fetcher = fetch) {
+  const url = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/artifacts/${APP_ID}/public/data/users/${encodeURIComponent(uid)}?mask.fieldPaths=blocked`;
+  let blocked = false;
+  try {
+    const res = await fetcher(url, { headers: { authorization: header }, signal: AbortSignal.timeout(3000) });
+    blocked = res.ok && (await res.json()).fields?.blocked?.booleanValue === true;
+  } catch (err) {
+    console.error('Реєстр не відповів', err.name);
+  }
+  if (blocked) throw new HttpError(403, 'blocked');
 }
 
 // Лічильник живе в пам'яті одного екземпляра функції. Це захист від випадкового спаму,

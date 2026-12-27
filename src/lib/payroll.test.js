@@ -137,3 +137,9 @@ describe('ціль, виплати, експорт', () => {
     expect([1, 2, 5, 11, 21].map((n) => plural(n, 'a', 'b', 'c'))).toEqual(['a', 'b', 'c', 'c', 'a']);
   });
 });
+
+it('зіпсовані налаштування в базі не валять розрахунок', () => {
+  for (const bad of [{ payHistory: [{ x: 1 }, null] }, { scheduleHistory: [{ from: 5 }] }, { bonusTiers: [null] }, { bonusTiers: 'x' }, { anchorDate: 5 }]) {
+    expect(() => summarizeMonth('2026-12', { ...base, ...bad }, { '2026-12-01': { type: 'work', revenue: 100 } }, '2026-12-27')).not.toThrow();
+  }
+});

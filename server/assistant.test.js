@@ -1,6 +1,7 @@
 import { generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
-import { askModel, checkLimit, readBody, verifyUser } from './assistant.js';
+import { GET, POST } from '../api/assistant.js';
+import { askModel, checkLimit, checkNotBlocked, readBody, verifyUser } from './assistant.js';
 
 vi.spyOn(console, 'error').mockImplementation(() => {});
 const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -22,6 +23,25 @@ describe('хто може питати', () => {
     expect(() => checkLimit('spam', 1000)).toThrow('limit');
     expect(() => checkLimit('anna', 1000)).not.toThrow();
     expect(() => checkLimit('spam', 62_000)).not.toThrow();
+  });
+});
+
+describe('захист ліміту ШІ', () => {
+  const registry = (blocked) => async () => reply(200, { fields: { blocked: { booleanValue: blocked } } });
+  it('заблокований не питає ШІ', async () => {
+    await expect(checkNotBlocked('anna', 'Bearer t', registry(true))).rejects.toMatchObject({ status: 403, code: 'blocked' });
+  });
+  it('активний, новий і збій бази: пропускає', async () => {
+    await checkNotBlocked('anna', 'Bearer t', registry(false));
+    await checkNotBlocked('anna', 'Bearer t', async () => reply(404, {}));
+    await checkNotBlocked('anna', 'Bearer t', async () => { throw new Error('мережа'); });
+  });
+  it('без входу до ШІ не доходить жоден запит', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    GET(new Request('https://x/api/assistant?check=0'));
+    expect((await POST(new Request('https://x/api/assistant', { method: 'POST', body: '{}' }))).status).toBe(401);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 
