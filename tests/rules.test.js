@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 const ROOT = 'artifacts/barista-flow-app';
 const reg = (uid) => `${ROOT}/public/data/users/${uid}`;
@@ -90,6 +90,39 @@ describe('бариста', () => {
     await assertSucceeds(deleteDoc(doc(db, payout('anna'))));
     await assertFails(setDoc(doc(db, payout('anna', 'x')), { ...okPayout, by: 'admin' }));
     await assertFails(deleteDoc(doc(db, payout('anna', 'fromAdmin'))));
+  });
+});
+
+describe('пропозиції', () => {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const fb = (id) => `${ROOT}/public/data/feedback/${id}`;
+  const msg = (uid, over = {}) => ({ uid, kind: 'idea', text: 'Темна тема', status: 'new', createdAt: serverTimestamp(), ...over });
+  it('бариста пише до 5 на день від свого імені й бачить лише своє', async () => {
+    const db = as('anna');
+    for (let n = 0; n < 5; n += 1) await assertSucceeds(setDoc(doc(db, fb(`anna_${today}_${n}`)), msg('anna')));
+    await assertFails(setDoc(doc(db, fb(`anna_${today}_5`)), msg('anna')));
+    await assertFails(setDoc(doc(db, fb(`anna_${today}_0`)), msg('anna', { text: 'заміна' })));
+    await assertFails(setDoc(doc(db, fb(`anna_${today + 1}_0`)), msg('anna')));
+    await assertFails(setDoc(doc(db, fb(`bohdan_${today}_0`)), msg('bohdan')));
+    await assertSucceeds(getDoc(doc(db, fb(`anna_${today}_0`))));
+    await assertFails(getDoc(doc(as('bohdan'), fb(`anna_${today}_0`))));
+    await assertFails(getDocs(collection(db, `${ROOT}/public/data/feedback`)));
+    await assertFails(deleteDoc(doc(db, fb(`anna_${today}_0`))));
+  });
+  it('хибне, анонімне й від заблокованого не приймається', async () => {
+    const at = fb(`anna_${today}_0`);
+    for (const bad of [{ text: '' }, { text: 'x'.repeat(1001) }, { kind: 'x' }, { status: 'done' }, { extra: 1 }, { createdAt: new Date(0) }]) await assertFails(setDoc(doc(as('anna'), at), msg('anna', bad)));
+    await assertFails(setDoc(doc(anon(), at), msg('anna')));
+    await assertFails(setDoc(doc(as('banned'), fb(`banned_${today}_0`)), msg('banned')));
+  });
+  it('адмін читає всі й міняє лише статус', async () => {
+    const at = fb(`anna_${today}_0`);
+    await setDoc(doc(as('anna'), at), msg('anna'));
+    const db = as('boss');
+    await assertSucceeds(getDocs(collection(db, `${ROOT}/public/data/feedback`)));
+    await assertSucceeds(updateDoc(doc(db, at), { status: 'done' }));
+    await assertFails(updateDoc(doc(db, at), { text: 'інше' }));
+    await assertFails(updateDoc(doc(as('anna'), at), { status: 'done' }));
   });
 });
 

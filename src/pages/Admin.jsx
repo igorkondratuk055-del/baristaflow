@@ -9,6 +9,7 @@ import { DEFAULT_TERMS, settle, summarizeMonth, termsAt, toCsv, uah } from '../l
 import { termsText } from '../lib/assistant.js';
 import Calendar from '../components/Calendar.jsx';
 import DayModal from '../components/DayModal.jsx';
+import FeedbackList from '../components/FeedbackList.jsx';
 import Payouts from '../components/Payouts.jsx';
 import { PayTermsForm } from '../components/TermsForm.jsx';
 import { downloadCsv, Empty, MonthNav, Row, Sheet, StatCard, useToast } from '../components/ui.jsx';
@@ -193,6 +194,8 @@ export default function Admin({ user, today, onExit }) {
         <StatCard icon={Ban} tone="text-bad" label={t('Заблоковано')} value={counts.blocked} />
       </div>
       {failed > 0 && <p role="alert" className="text-sm text-bad">{t('Не завантажилось записів: {0} з {1}. Суми вище неповні, оновіть їх.', failed, rows.length)}</p>}
+
+      <FeedbackList people={people} onOpen={setOpenUid} />
 
       <section className="card overflow-hidden" aria-label={t('Баристи')}>
         <div className="space-y-3 border-b border-line p-4 sm:p-5">

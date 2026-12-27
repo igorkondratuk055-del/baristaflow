@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
-import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
+import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
 import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
@@ -11,6 +11,7 @@ import { resolveLook } from './lib/themes.js';
 import { SeasonBackdrop } from './components/Season.jsx';
 import LangPicker from './components/LangPicker.jsx';
 import { Sheet, ToastProvider, useToast } from './components/ui.jsx';
+import Suggest from './components/Suggest.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
 import Auth, { pending } from './pages/Auth.jsx';
@@ -78,7 +79,7 @@ function Main({ user, look, setLook, lang, onLang }) {
   const [day, setDay] = useState(null);
   const [messages, setMessages] = useState([]);
   const [unsynced, setUnsynced] = useState(false);
-  const [sheet, setSheet] = useState(null); // 'install' | 'look'
+  const [sheet, setSheet] = useState(null); // 'install' | 'look' | 'lang' | 'suggest'
 
   const actions = useMemo(() => makeActions(user.uid, 'self', (m) => toast(m, 'error')), [user.uid, toast]);
   const { settings, status } = data;
@@ -166,6 +167,7 @@ function Main({ user, look, setLook, lang, onLang }) {
         </div>
         <div className="mt-4 space-y-2 border-t border-line pt-4">
           <button type="button" className={`${quick} w-full justify-start px-3`} onClick={() => setSheet('install')}><Smartphone className="size-4 text-accent-ink" /> {t('Встановити на телефон')}</button>
+          <button type="button" className={`${quick} w-full justify-start px-3`} onClick={() => setSheet('suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button>
           <div className="flex gap-2">
             <button type="button" className={`${quick} flex-1`} onClick={() => setSheet('look')}><Palette className="size-4 text-accent-ink" /> {t('Теми')}</button>
             {langButton('w-11')}
@@ -200,7 +202,7 @@ function Main({ user, look, setLook, lang, onLang }) {
             {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
             {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
           </Suspense>
-          {active === 'settings' && <p className="mt-5 flex items-center justify-center gap-4 text-xs text-dim md:hidden"><span>by NuBase_3D</span><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a></p>}
+          {active === 'settings' && <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-dim md:hidden"><button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink hover:border-accent" onClick={() => setSheet('suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a><span className="w-full text-center">by NuBase_3D</span></div>}
         </main>
       </div>
 
@@ -212,6 +214,7 @@ function Main({ user, look, setLook, lang, onLang }) {
         ))}
       </nav>
 
+      {sheet === 'suggest' && <Suggest user={user} onClose={() => setSheet(null)} />}
       {sheet === 'lang' && <Sheet title={t('Мова')} onClose={() => setSheet(null)}><LangPicker value={lang} onChange={(next) => { setSheet(null); prefs.onLang(next); }} /></Sheet>}
       {sheet === 'look' && <Sheet title={t('Оформлення та мова')} onClose={() => setSheet(null)}><LookSettings {...prefs} today={today} /></Sheet>}
       {sheet === 'install' && (

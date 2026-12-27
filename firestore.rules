@@ -69,6 +69,27 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // --- Пропозиції та проблеми: пише бариста, читає адмін ---
+      // Назва документа {uid}_{номер дня}_{0..4}, тому за день можна надіслати не більше 5.
+      match /public/data/feedback/{id} {
+        function validFeedback() {
+          let d = request.resource.data;
+          let slot = d.uid + '_' + string(request.time.toMillis() / 86400000) + '_';
+          return d.keys().hasOnly(['uid', 'kind', 'text', 'status', 'createdAt'])
+            && d.kind in ['idea', 'problem']
+            && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+            && d.status == 'new'
+            && d.createdAt == request.time
+            && id in [slot + '0', slot + '1', slot + '2', slot + '3', slot + '4'];
+        }
+        allow create: if ownActive(request.resource.data.uid) && validFeedback();
+        allow get: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin();
+        allow list, delete: if isAdmin();
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['new', 'done'];
+      }
+
       // --- Особисті дані баристи ---
       match /users/{uid} {
         match /profile/settings {
