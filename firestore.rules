@@ -48,15 +48,23 @@ service cloud.firestore {
             && shortText(d, 'phone', 40)
             && shortText(d, 'coffeeShopName', 120);
         }
+        // Бариста пише лише свої контакти, а пошту тільки ту, з якою увійшов: чужою не назветься.
+        function ownContacts(changed) {
+          let d = request.resource.data;
+          return changed.hasOnly(['userName', 'phone', 'coffeeShopName', 'age', 'email', 'lastActive'])
+            && (!changed.hasAny(['email']) || d.email in ['', request.auth.token.get('email', '')])
+            && (!changed.hasAny(['age']) || d.age is number || shortText(d, 'age', 3))
+            && (!changed.hasAny(['lastActive']) || shortText(d, 'lastActive', 40));
+        }
         allow get: if (signedIn() && request.auth.uid == uid) || isAdmin();
         allow list: if isAdmin();
         // Бариста не може сам себе заблокувати чи розблокувати.
         allow create: if validProfile()
-          && ((signedIn() && request.auth.uid == uid && request.resource.data.get('blocked', false) == false)
+          && ((signedIn() && request.auth.uid == uid && ownContacts(request.resource.data.keys().toSet()))
             || isAdmin());
         allow update: if validProfile()
           && ((ownActive(uid)
-              && request.resource.data.get('blocked', false) == resource.data.get('blocked', false))
+              && ownContacts(request.resource.data.diff(resource.data).affectedKeys()))
             || isAdmin());
         allow delete: if false;
       }
@@ -64,10 +72,20 @@ service cloud.firestore {
       // --- Особисті дані баристи ---
       match /users/{uid} {
         match /profile/settings {
+          function listOrNone(d, key, max) {
+            return !(key in d) || (d[key] is list && d[key].size() <= max);
+          }
           allow read: if ownActive(uid) || isAdmin();
           allow create, update: if (ownActive(uid) || isAdmin())
             && request.resource.data.size() <= 60
             && shortText(request.resource.data, 'userName', 100)
+            && shortText(request.resource.data, 'coffeeShopName', 120)
+            && shortText(request.resource.data, 'phone', 40)
+            && shortText(request.resource.data, 'anchorDate', 40)
+            && shortText(request.resource.data, 'workStartDate', 40)
+            && listOrNone(request.resource.data, 'bonusTiers', 50)
+            && listOrNone(request.resource.data, 'payHistory', 500)
+            && listOrNone(request.resource.data, 'scheduleHistory', 500)
             && (!('baseRate' in request.resource.data) || money(request.resource.data.baseRate));
           allow delete: if false;
         }
