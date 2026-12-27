@@ -1,24 +1,14 @@
 import { runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db, paths } from './firebase.js';
 
-export const PER_DAY = 5;
-
-// Номер у назві документа обмежує кількість повідомлень на день, це перевіряють правила бази.
+// Одне повідомлення на день: номер дня є в назві документа, і правила бази не дають створити другий.
 // Транзакція йде одразу на сервер, тож людина бачить справжній результат, а не запис у кеші.
 export async function sendFeedback(user, kind, text) {
-  const day = Math.floor(Date.now() / 86_400_000);
-  for (let n = 0; ; n += 1) {
-    const id = `${user.uid}_${day}_${n}`;
-    try {
-      await runTransaction(db, async (tx) => {
-        tx.set(paths.feedback(id), { uid: user.uid, kind, text, status: 'new', createdAt: serverTimestamp() });
-      }, { maxAttempts: 1 });
-      notify(user, id);
-      return;
-    } catch (err) {
-      if (err.code !== 'permission-denied' || n + 1 >= PER_DAY) throw err;
-    }
-  }
+  const id = `${user.uid}_${Math.floor(Date.now() / 86_400_000)}_0`;
+  await runTransaction(db, async (tx) => {
+    tx.set(paths.feedback(id), { uid: user.uid, kind, text, status: 'new', createdAt: serverTimestamp() });
+  }, { maxAttempts: 1 });
+  notify(user, id);
 }
 
 // Сповіщення в Telegram. Повідомлення вже збережене, тож помилка тут нічого не псує.

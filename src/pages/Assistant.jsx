@@ -2,21 +2,24 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Send, Sparkles } from 'lucide-react';
 import { auth } from '../firebase.js';
 import { L, t } from '../lib/i18n.js';
-import { buildContext, localAnswer, moneyFacts, SUGGESTIONS } from '../lib/assistant.js';
+import { buildContext, localAnswer, privateAnswer, SUGGESTIONS } from '../lib/assistant.js';
+import VerifyEmail from '../components/VerifyEmail.jsx';
 
 const WHY = {
   offline: L('Немає інтернету. Відповідь із пам’яті застосунку.'),
   limit: L('Забагато запитань поспіль. Відповідь із пам’яті застосунку, ШІ повернеться за хвилину.'),
+  region: L('У вашій країні ШІ недоступний. Відповідь із памʼяті застосунку.'),
+  off: L('ШІ ще не ввімкнено. Відповідь із памʼяті застосунку.'),
   other: L('ШІ зараз недоступний. Відповідь із пам’яті застосунку.'),
 };
 
 // Ключ ШІ є лише на сервері. Сервер відповідає тільки тим, хто увійшов.
-async function askAI(history, ctx) {
+async function askAI(history) {
   if (!navigator.onLine) throw new Error('offline');
   const res = await fetch('/api/assistant', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
-    body: JSON.stringify({ messages: history.map(({ role, text }) => ({ role, text })), facts: moneyFacts(history, ctx) }),
+    body: JSON.stringify({ messages: history.map(({ role, text }) => ({ role, text })) }),
     signal: AbortSignal.timeout(50000),
   });
   const data = await res.json().catch(() => ({}));
@@ -27,23 +30,33 @@ async function askAI(history, ctx) {
 // Лише **жирний**. HTML від моделі ніколи не виконується.
 const Rich = ({ text }) => text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
 
-export default function Assistant({ data, today, messages, setMessages }) {
+export default function Assistant({ data, actions, user, verified, onVerified, today, messages, setMessages }) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef(null);
   const ctx = useMemo(() => buildContext({ ...data, today }), [data, today]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages, busy]);
 
-  const send = async (raw) => {
+  // Ті самі умови перевіряє сервер, тут лише пояснюємо, чого бракує.
+  const minor = Number(data.settings.age) > 0 && Number(data.settings.age) < 18;
+  const ready = verified && !minor && data.settings.aiAdult === true;
+
+  const send = async (raw, skipOwn = false) => {
     const text = raw.trim().slice(0, 600);
     if (!text || busy) return;
     setInput('');
+    const own = skipOwn ? null : privateAnswer(text, ctx);
+    if (own) {
+      setMessages([...messages, { role: 'user', text, own }, { role: 'model', text: own, own, ask: text, note: L('Порахував сам застосунок. До ШІ ваші цифри не потрапили.') }]);
+      return;
+    }
     const history = [...messages, { role: 'user', text }];
     setMessages(history);
     setBusy(true);
     let answer;
     try {
-      answer = { role: 'model', text: await askAI(history.slice(-9), ctx) };
+      if (!ready) throw new Error('off');
+      answer = { role: 'model', text: await askAI(history.filter((m) => !m.own).slice(-9)) };
     } catch (err) {
       console.warn('ШІ:', err.message);
       answer = { role: 'model', text: localAnswer(text, ctx), note: WHY[err.message] || WHY.other };
@@ -64,10 +77,23 @@ export default function Assistant({ data, today, messages, setMessages }) {
       <div className="flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-live="polite">
         {[{ role: 'model', text: t('Привіт! Я ваш АІ-помічник ☕ Питайте про рецепти, помел, молоко, гостей, графік, касу чи зарплату.') }, ...messages].map((m, i) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : ''}`}>
-            <p className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${m.role === 'user' ? 'rounded-br-sm bg-accent text-on-accent' : 'rounded-bl-sm border border-line bg-sunken'}`}><Rich text={m.text} />{m.note && <span className="mt-2 block text-xs text-dim">{t(m.note)}</span>}</p>
+            <p className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${m.role === 'user' ? 'rounded-br-sm bg-accent text-on-accent' : 'rounded-bl-sm border border-line bg-sunken'}`}><Rich text={m.text} />{m.note && <span className="mt-2 block text-xs text-dim">{t(m.note)}</span>}{m.ask && ready && <button type="button" disabled={busy} className="mt-1 block min-h-9 text-xs font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => send(m.ask, true)}>{t('Спитати ШІ без моїх цифр')}</button>}</p>
           </div>
         ))}
         {busy && <p className="w-max animate-pulse rounded-2xl border border-line bg-sunken px-4 py-2.5 text-sm">{t('Думаю... ☕')}</p>}
+        {!ready && (
+          <div className="rounded-2xl border border-accent/50 bg-surface p-4 text-sm">
+            {minor ? <p>{t('За віком у вашому профілі ШІ недоступний. Рецепти й розрахунки з памʼяті застосунку працюють.')}</p>
+              : !verified ? <VerifyEmail user={user} onVerified={onVerified} />
+              : (
+                <div className="space-y-3">
+                  <p className="font-bold">{t('ШІ-помічник лише для повнолітніх')}</p>
+                  <p>{t('На запитання відповідає ШІ Google Gemini. Google може зберігати й читати ваші запитання, тож не пишіть особистого. Ваші суми й графік застосунок туди не передає.')}</p>
+                  <button type="button" className="btn btn-primary w-full" onClick={() => actions.saveSettings({ aiAdult: true })}>{t('Мені є 18, увімкнути ШІ')}</button>
+                </div>
+              )}
+          </div>
+        )}
         <div ref={end} />
       </div>
       <form className="flex gap-2 border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); send(input); }}>

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
-import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
+import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, MailCheck, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
 import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
@@ -12,6 +12,8 @@ import { SeasonBackdrop } from './components/Season.jsx';
 import LangPicker from './components/LangPicker.jsx';
 import { Sheet, ToastProvider, useToast } from './components/ui.jsx';
 import Suggest from './components/Suggest.jsx';
+import DeleteAccount from './components/DeleteAccount.jsx';
+import VerifyEmail from './components/VerifyEmail.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
 import Auth, { pending } from './pages/Auth.jsx';
@@ -79,10 +81,35 @@ function Main({ user, look, setLook, lang, onLang }) {
   const [day, setDay] = useState(null);
   const [messages, setMessages] = useState([]);
   const [unsynced, setUnsynced] = useState(false);
-  const [sheet, setSheet] = useState(null); // 'install' | 'look' | 'lang' | 'suggest'
+  const [sheet, setSheet] = useState(null); // 'install' | 'look' | 'lang' | 'suggest' | 'verify'
+  const [deleting, setDeleting] = useState(false);
+  const [verified, setVerified] = useState(user.emailVerified);
 
   const actions = useMemo(() => makeActions(user.uid, 'self', (m) => toast(m, 'error')), [user.uid, toast]);
   const { settings, status } = data;
+
+  // Пошту підтверджують у листі, тож після повернення на вкладку питаємо сервер ще раз.
+  const checkVerified = useCallback(async () => {
+    await user.reload();
+    if (!user.emailVerified) return false;
+    await user.getIdToken(true); // щоб база й сервер теж побачили підтвердження
+    setVerified(true);
+    setSheet((s) => (s === 'verify' ? null : s));
+    toast(t('Дякуємо, пошту підтверджено!'));
+    return true;
+  }, [user, toast]);
+  useEffect(() => {
+    if (verified) return undefined;
+    const back = () => { if (document.visibilityState === 'visible') checkVerified().catch(() => {}); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [verified, checkVerified]);
+  // Правила бази закривають адмінку через 4 години після введення пароля, екран робить те саме.
+  useEffect(() => {
+    if (!devOpen) return undefined;
+    const timer = setTimeout(() => setDevOpen(false), 4 * 3600_000 - 60_000);
+    return () => clearTimeout(timer);
+  }, [devOpen]);
 
   // Права визначає сервер. Ці підписки лише вирішують, що показати.
   useEffect(() => {
@@ -109,11 +136,11 @@ function Main({ user, look, setLook, lang, onLang }) {
   // Контакти для адміна. Суми сюди не пишемо: адмін-панель рахує їх із самих змін.
   const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '', settings.age || '']);
   useEffect(() => {
-    if (status !== 'ready' || !settings.userName || blocked) return;
+    if (status !== 'ready' || !settings.userName || blocked || deleting) return;
     const [userName, phone, coffeeShopName, age] = JSON.parse(contact);
     setDoc(paths.registry(user.uid), { userName, phone, coffeeShopName, age, email: user.email || '', lastActive: new Date().toISOString() }, { merge: true })
       .catch((err) => console.warn('Реєстр не оновлено:', err.code));
-  }, [status, contact, blocked, settings.userName, user]);
+  }, [status, contact, blocked, deleting, verified, settings.userName, user]);
 
   const logout = useCallback(async () => {
     if (await allSynced()) return logoutAndWipe();
@@ -132,6 +159,7 @@ function Main({ user, look, setLook, lang, onLang }) {
       </main>
     );
   }
+  if (deleting) return <DeleteAccount user={user} onClose={() => setDeleting(false)} />;
   if (status === 'loading') return <Splash text={online ? undefined : t('Немає інтернету. Чекаю на зв’язок, щоб завантажити дані.')} />;
   if (status === 'denied') return <Splash text={t('База не дала доступу до вашого профілю. Оновіть сторінку або увійдіть ще раз.')}><button type="button" className="btn btn-quiet" onClick={logoutAndWipe}>{t('Вийти')}</button></Splash>;
   if (status === 'missing' && pending.settings) return <Splash />;
@@ -194,12 +222,13 @@ function Main({ user, look, setLook, lang, onLang }) {
 
         <main className="mx-auto w-full max-w-5xl min-w-0 px-3 pt-4 pb-28 sm:px-4 md:py-5">
           {!online && <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-warn/40 bg-surface px-4 py-2.5 text-sm text-warn"><WifiOff className="size-4 shrink-0" /> {t('Немає інтернету. Записи збережуться на пристрої й надішлються пізніше.')}</p>}
+          {!verified && <button type="button" className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-xl border border-accent/50 bg-surface px-4 text-left text-sm font-semibold" onClick={() => setSheet('verify')}><MailCheck className="size-4 shrink-0 text-accent-ink" /> {t('Підтвердіть пошту')}</button>}
           <Suspense fallback={<p className="p-10 text-center text-dim">{t('Завантажую…')}</p>}>
             {active === 'schedule' && <Schedule {...shared} season={look.season} />}
             {active === 'salary' && <Salary {...shared} />}
             {active === 'cash' && <Cash {...shared} />}
-            {active === 'assistant' && <Assistant data={data} today={today} messages={messages} setMessages={setMessages} />}
-            {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onLogout={logout} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
+            {active === 'assistant' && <Assistant data={data} actions={actions} user={user} verified={verified} onVerified={checkVerified} today={today} messages={messages} setMessages={setMessages} />}
+            {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onLogout={logout} onDelete={isAdmin ? null : () => setDeleting(true)} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
             {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
           </Suspense>
           {active === 'settings' && <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-dim md:hidden"><button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink hover:border-accent" onClick={() => setSheet('suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a><span className="w-full text-center">by NuBase_3D</span></div>}
@@ -214,7 +243,8 @@ function Main({ user, look, setLook, lang, onLang }) {
         ))}
       </nav>
 
-      {sheet === 'suggest' && <Suggest user={user} onClose={() => setSheet(null)} />}
+      {sheet === 'suggest' && <Suggest user={user} verified={verified} onVerified={checkVerified} onClose={() => setSheet(null)} />}
+      {sheet === 'verify' && <Sheet title={user.email} onClose={() => setSheet(null)}><VerifyEmail user={user} onVerified={checkVerified} /></Sheet>}
       {sheet === 'lang' && <Sheet title={t('Мова')} onClose={() => setSheet(null)}><LangPicker value={lang} onChange={(next) => { setSheet(null); prefs.onLang(next); }} /></Sheet>}
       {sheet === 'look' && <Sheet title={t('Оформлення та мова')} onClose={() => setSheet(null)}><LookSettings {...prefs} today={today} /></Sheet>}
       {sheet === 'install' && (

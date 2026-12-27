@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildContext, localAnswer, moneyFacts, SUGGESTIONS } from './assistant.js';
+import { buildContext, localAnswer, privateAnswer, SUGGESTIONS } from './assistant.js';
 import { LANGS, loadLang, setLang, t } from './i18n.js';
 import { DEFAULT_TERMS } from './payroll.js';
 
@@ -24,17 +24,12 @@ describe('помічник без інтернету', () => {
   it.each([['Як зробити матчу з молоком?', '70–80 °C'], ['рецепт рафу', 'вершків'], ['як збити молоко для лате', 'холодний пітчер'], ['лате гірчить', 'Помел грубіше'], ['чому матча гірка', 'переекстракція']])('%s', (q, a) => expect(ask(q)).toContain(a));
 });
 
-describe('що бачить ШІ', () => {
-  const facts = (...q) => moneyFacts(q.map((text) => ({ role: 'user', text })), ctx);
-  it('про каву питають без жодних цифр баристи', () => {
-    for (const q of ['Як зробити матчу?', 'чому піна осідає', 'Придумай зимовий напій для меню', 'скільки грамів на порцію', 'гість хоче повернути каву']) expect(facts(q), q).toBe('');
+describe('що йде до ШІ', () => {
+  it('питання про каву йдуть до ШІ', () => {
+    for (const q of ['Як зробити матчу?', 'чому піна осідає', 'Придумай зимовий напій для меню', 'скільки грамів на порцію', 'гість хоче повернути каву', 'як зміна помелу впливає на смак']) expect(privateAnswer(q, ctx), q).toBe(null);
   });
-  it('про гроші отримує точний розрахунок', () => {
-    expect(facts('що буде з каси 42 000').replace(/[\u00a0\u202f]/g, ' ')).toMatch(/Точний розрахунок.*1 750 ₴/);
-    expect(facts('Скільки я заробляю?', 'а якщо візьму ще дві?')).toContain('Умови');
-  });
-  it('ніколи не отримує особистих даних', () => {
-    for (const secret of ['Секретне', 'x@y.z', '+380', 'Заклад']) expect(facts('моя зарплата')).not.toContain(secret);
+  it('на питання про свої гроші й графік відповідає сам застосунок', () => {
+    for (const q of ['Скільки я заробив цього місяця?', 'що буде з каси 42 000', 'Коли мої вихідні?', 'Скільки мені винні?']) expect(privateAnswer(q, ctx), q).toBe(localAnswer(q, ctx));
   });
 });
 
@@ -42,14 +37,13 @@ describe('запитання іншими мовами', () => {
   it.each(LANGS.map((l) => l.id))('%s: готові запитання отримують правильну відповідь', async (id) => {
     setLang(await loadLang(id));
     const [matcha, sour, winter, earned, goal] = SUGGESTIONS.map((q) => t(q));
-    const facts = (text) => moneyFacts([{ role: 'user', text }], ctx);
     try {
       expect(localAnswer(matcha, ctx)).toContain('70–80 °C');
       expect(localAnswer(sour, ctx)).toContain('92–94 °C');
       expect(localAnswer(earned, ctx)).toBe(localAnswer(id === 'uk' ? 'зарплата' : 'зарплата скільки', ctx));
       expect(localAnswer(goal, ctx)).toMatch(/30.?000/);
-      for (const q of [matcha, sour, winter]) expect(facts(q), q).toBe('');
-      for (const q of [earned, goal]) expect(facts(q), q).not.toBe('');
+      for (const q of [matcha, sour, winter]) expect(privateAnswer(q, ctx), q).toBe(null);
+      for (const q of [earned, goal]) expect(privateAnswer(q, ctx), q).not.toBe(null);
     } finally { setLang('uk'); }
   });
 });

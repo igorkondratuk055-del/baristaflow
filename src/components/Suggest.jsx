@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { sendFeedback } from '../feedback.js';
 import { L, t } from '../lib/i18n.js';
+import VerifyEmail from './VerifyEmail.jsx';
 import { Segmented, Sheet, useToast } from './ui.jsx';
 
 export const KINDS = [{ id: 'idea', label: L('Ідея') }, { id: 'problem', label: L('Проблема') }];
 const MAX = 1000;
 
-export default function Suggest({ user, onClose }) {
+export default function Suggest({ user, verified, onVerified, onClose }) {
   const toast = useToast();
   const [kind, setKind] = useState('idea');
   const [text, setText] = useState('');
@@ -24,12 +25,13 @@ export default function Suggest({ user, onClose }) {
       onClose();
     } catch (err) {
       setError(err.code === 'permission-denied'
-        ? t('Не надіслано. На день можна надіслати до 5 повідомлень, спробуйте завтра.')
+        ? t('Не надіслано. На день можна надіслати одне повідомлення, спробуйте завтра.')
         : t('Не надіслано. Перевірте інтернет і спробуйте ще раз.'));
       setBusy(false);
     }
   };
 
+  if (!verified) return <Sheet title={t('Пропозиція')} onClose={onClose}><VerifyEmail user={user} onVerified={onVerified} /></Sheet>;
   return (
     <Sheet title={t('Пропозиція')} subtitle={t('Напишіть, що покращити або що не працює.')} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">

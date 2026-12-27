@@ -14,7 +14,19 @@ service cloud.firestore {
       }
       function isAdmin() {
         return signedIn()
-          && exists(/databases/$(database)/documents/artifacts/$(app)/admins/$(request.auth.uid));
+          && exists(/databases/$(database)/documents/artifacts/$(app)/admins/$(request.auth.uid))
+          && passwordWithin(14400);
+      }
+      // Скільки секунд тому людина вводила пароль. Відкритого акаунта на чужому телефоні замало.
+      function passwordWithin(seconds) {
+        return request.time.toMillis() / 1000 - request.auth.token.auth_time < seconds;
+      }
+      function emailVerified() {
+        return request.auth.token.get('email_verified', false) == true;
+      }
+      // Профіль стирають першим, коли видаляють акаунт. Доки він є, решту не чіпаємо.
+      function profileGone(uid) {
+        return !exists(/databases/$(database)/documents/artifacts/$(app)/users/$(uid)/profile/settings);
       }
       function registry(uid) {
         return /databases/$(database)/documents/artifacts/$(app)/public/data/users/$(uid);
@@ -59,30 +71,31 @@ service cloud.firestore {
         allow get: if (signedIn() && request.auth.uid == uid) || isAdmin();
         allow list: if isAdmin();
         // Бариста не може сам себе заблокувати чи розблокувати.
+        // Новий акаунт з'являється в адмінці лише з підтвердженою поштою.
         allow create: if validProfile()
-          && ((signedIn() && request.auth.uid == uid && ownContacts(request.resource.data.keys().toSet()))
+          && ((signedIn() && emailVerified() && request.auth.uid == uid && ownContacts(request.resource.data.keys().toSet()))
             || isAdmin());
         allow update: if validProfile()
           && ((ownActive(uid)
               && ownContacts(request.resource.data.diff(resource.data).affectedKeys()))
             || isAdmin());
-        allow delete: if false;
+        allow delete: if ownActive(uid) && profileGone(uid);
       }
 
       // --- Пропозиції та проблеми: пише бариста, читає адмін ---
-      // Назва документа {uid}_{номер дня}_{0..4}, тому за день можна надіслати не більше 5.
+      // Назва документа {uid}_{номер дня}_0, тому за день можна надіслати лише одне.
       match /public/data/feedback/{id} {
         function validFeedback() {
           let d = request.resource.data;
-          let slot = d.uid + '_' + string(request.time.toMillis() / 86400000) + '_';
+          let slot = d.uid + '_' + string(request.time.toMillis() / 86400000) + '_0';
           return d.keys().hasOnly(['uid', 'kind', 'text', 'status', 'createdAt'])
             && d.kind in ['idea', 'problem']
             && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
             && d.status == 'new'
             && d.createdAt == request.time
-            && id in [slot + '0', slot + '1', slot + '2', slot + '3', slot + '4'];
+            && id == slot;
         }
-        allow create: if ownActive(request.resource.data.uid) && validFeedback();
+        allow create: if ownActive(request.resource.data.uid) && emailVerified() && validFeedback();
         allow get: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin();
         allow list, delete: if isAdmin();
         allow update: if isAdmin()
@@ -108,7 +121,8 @@ service cloud.firestore {
             && listOrNone(request.resource.data, 'payHistory', 500)
             && listOrNone(request.resource.data, 'scheduleHistory', 500)
             && (!('baseRate' in request.resource.data) || money(request.resource.data.baseRate));
-          allow delete: if false;
+          // Видалення свого акаунта, лише одразу після введення пароля.
+          allow delete: if ownActive(uid) && passwordWithin(600);
         }
 
         match /shifts/{day} {
@@ -142,7 +156,7 @@ service cloud.firestore {
           allow create: if validPayout()
             && ((ownActive(uid) && request.resource.data.by == 'self') || isAdmin());
           allow update: if false;
-          allow delete: if (ownActive(uid) && resource.data.by == 'self') || isAdmin();
+          allow delete: if (ownActive(uid) && (resource.data.by == 'self' || profileGone(uid))) || isAdmin();
         }
       }
     }

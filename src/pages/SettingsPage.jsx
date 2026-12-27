@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LogOut, Palette, Shield, ShieldCheck, User } from 'lucide-react';
+import { LogOut, Palette, Shield, ShieldCheck, Trash2, User } from 'lucide-react';
 import { t } from '../lib/i18n.js';
 import { pickTerms, toNumber } from '../lib/payroll.js';
 import { seasonOf } from '../lib/themes.js';
@@ -40,7 +40,7 @@ export function LookSettings({ look, lang, today, onLook, onLang }) {
   );
 }
 
-export default function SettingsPage({ data, actions, today, prefs, onLogout, onDev }) {
+export default function SettingsPage({ data, actions, today, prefs, onLogout, onDelete, onDev }) {
   const toast = useToast();
   const [privacy, setPrivacy] = useState(false);
   const { settings } = data;
@@ -63,6 +63,7 @@ export default function SettingsPage({ data, actions, today, prefs, onLogout, on
           <button type="button" className="btn btn-quiet" onClick={onDev}><Shield className="size-4" /> {t('Інтерфейс розробника')}</button>
           <button type="button" className="btn btn-danger" onClick={onLogout}><LogOut className="size-4" /> {t('Вийти')}</button>
           <button type="button" className="btn w-full text-dim hover:text-ink" onClick={() => setPrivacy(true)}><ShieldCheck className="size-4" /> {t('Хто бачить мої дані')}</button>
+          {onDelete && <button type="button" className="btn w-full text-dim hover:text-bad" onClick={onDelete}><Trash2 className="size-4" /> {t('Видалити мій акаунт')}</button>}
         </div>
       </section>
 
@@ -70,7 +71,7 @@ export default function SettingsPage({ data, actions, today, prefs, onLogout, on
         <Sheet title={t('Хто бачить мої дані')} onClose={() => setPrivacy(false)}>
           <div className="space-y-3 text-sm">
             <p>{t('Ваші зміни, касу й зарплату бачите лише ви та адміністратор застосунку. Інші баристи їх не бачать.')}</p>
-            <p>{t("Запитання до помічника обробляє ШІ Google Gemini. Ім'я, пошту, телефон і назву кав'ярні застосунок йому не передає, а суми й графік лише тоді, коли ви про них питаєте. Google може використовувати тексти запитань для покращення своїх моделей, тож не пишіть у чат особистого.")}</p>
+            <p>{t("Запитання до помічника обробляє ШІ Google Gemini. Ім'я, контакти, суми й графік застосунок йому не передає: на питання про ваші гроші відповідає сам. Google може читати й використовувати тексти запитань, тож не пишіть у чат особистого.")}</p>
             <p>{t('Після виходу записи стираються з цього пристрою, але лишаються у вашому акаунті.')}</p>
           </div>
         </Sheet>

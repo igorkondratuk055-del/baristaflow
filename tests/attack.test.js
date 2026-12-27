@@ -10,8 +10,9 @@ const P = { date: '2026-12-15', month: '2026-12', amount: 5, kind: 'advance', no
 const EMAIL = 'eve@x.ua';
 const reg = (d, uid) => doc(d, `${R}/public/data/users/${uid}`);
 const conf = (d, uid) => doc(d, `${R}/users/${uid}/profile/settings`);
+const fresh = { email_verified: true, auth_time: Math.floor(Date.now() / 1000) };
 let env;
-const eve = () => env.authenticatedContext('eve', { email: EMAIL }).firestore();
+const eve = () => env.authenticatedContext('eve', { email: EMAIL, ...fresh }).firestore();
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({ projectId: 'demo-attack', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
@@ -53,9 +54,9 @@ for (const [name, attack] of Object.entries(DENIED)) it(`заборонено: $
 it('звичайний вхід і далі оновлює контакти, навіть зі старими полями', async () => {
   const profile = { userName: 'Єва', phone: '+380', coffeeShopName: 'К', age: '20', email: EMAIL, lastActive: new Date().toISOString() };
   await assertSucceeds(setDoc(reg(eve(), 'eve'), profile, { merge: true }));
-  const fresh = env.authenticatedContext('new', { email: 'new@x.ua' }).firestore();
-  await assertSucceeds(setDoc(reg(fresh, 'new'), { ...profile, email: 'new@x.ua' }, { merge: true }));
+  const novice = env.authenticatedContext('new', { email: 'new@x.ua', ...fresh }).firestore();
+  await assertSucceeds(setDoc(reg(novice, 'new'), { ...profile, email: 'new@x.ua' }, { merge: true }));
   await assertSucceeds(setDoc(conf(eve(), 'eve'), { payHistory: [{ from: '2000-01-01', baseRate: 1 }], bonusTiers: [{ min: 0, percent: 0 }], anchorDate: '2026-12-01' }, { merge: true }));
-  const boss = env.authenticatedContext('boss', { email: 'boss@x.ua' }).firestore();
+  const boss = env.authenticatedContext('boss', { email: 'boss@x.ua', ...fresh }).firestore();
   await assertSucceeds(setDoc(reg(boss, 'eve'), { blocked: true }, { merge: true }));
 });

@@ -115,7 +115,7 @@ export default function Admin({ user, today, onExit }) {
   useEffect(() => onSnapshot(
     paths.registryAll(),
     (snap) => { setPeople(snap.docs.map((d) => ({ uid: d.id, ...d.data() }))); setError(''); },
-    () => setError(t('База не віддала список. Перевірте, чи опубліковані правила з файлу firestore.rules і чи є код вашого акаунта в колекції admins.'))
+    () => setError(t('База не віддала список. Натисніть «Назад» і введіть пароль ще раз: він діє 4 години.'))
   ), []);
 
   const ids = (people || []).map((p) => p.uid).sort().join(',');

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 import { Coffee, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { auth } from '../firebase.js';
 import { L, LANGS, t } from '../lib/i18n.js';
@@ -48,7 +48,8 @@ export default function Auth({ today, lang, onLang }) {
     setBusy(true);
     pending.settings = isNew ? toSettings(f, email.trim(), today) : null;
     try {
-      await (isNew ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(auth, email.trim(), password);
+      const { user } = await (isNew ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(auth, email.trim(), password);
+      if (isNew) sendEmailVerification(user).catch((err) => console.warn('Лист не надіслано:', err.code));
     } catch (err) {
       pending.settings = null;
       setError(t(ERRORS[err.code] || L('Не вдалося увійти. Спробуйте ще раз.')));

@@ -5,7 +5,7 @@ import { auth } from '../firebase.js';
 import { L, t } from '../lib/i18n.js';
 import { copyText, Field, Sheet } from './ui.jsx';
 
-const ERRORS = {
+export const ERRORS = {
   'auth/invalid-credential': L('Пароль не підійшов. Потрібен той, з яким ви заходите в BaristaFlow.'),
   'auth/wrong-password': L('Пароль не підійшов. Потрібен той, з яким ви заходите в BaristaFlow.'),
   'auth/too-many-requests': L('Забагато спроб. Зачекайте кілька хвилин.'),
@@ -13,7 +13,8 @@ const ERRORS = {
 };
 
 // Пароль перевіряє сервер Firebase, тому в коді сайту його немає.
-// Навіть із правильним паролем дані віддадуться лише тому, хто є в колекції admins.
+// Дані віддадуться лише тому, хто є в колекції admins і вводив пароль за останні 4 години:
+// це перевіряють правила бази, тож сам відкритий акаунт на чужому телефоні нічого не дасть.
 export default function DevLogin({ user, isAdmin, onUnlock, onClose }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -28,6 +29,7 @@ export default function DevLogin({ user, isAdmin, onUnlock, onClose }) {
     setNote('');
     try {
       await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      await user.getIdToken(true); // база пускає в адмінку лише зі свіжим входом
       if (isAdmin) return onUnlock();
       setNotAdmin(true);
     } catch (err) {

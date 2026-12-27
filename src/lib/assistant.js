@@ -174,24 +174,13 @@ function coffeeAnswer(text) {
 }
 
 export function localAnswer(text, c) {
-  const money = /зарплат|зароб|вихідн|винн|каса|каси|касу|salary|earn|revenue|days? off/.test(plain(text));
-  return (money ? moneyAnswer(text, c) || coffeeAnswer(text) : coffeeAnswer(text) || moneyAnswer(text, c))
+  return privateAnswer(text, c) || coffeeAnswer(text)
     || t('На це без ШІ відповісти не можу. Спробуйте трохи пізніше або спитайте про зарплату, графік, рецепт напою, помел чи молоко.');
 }
 
-// Цифри йдуть до ШІ лише тоді, коли розмова про гроші чи графік. Ім'я й контакти не йдуть ніколи.
-export function moneyFacts(history, c) {
-  const asked = history.filter((m) => m.role === 'user').map((m) => m.text);
-  const about = asked.some((t) => /зарплат|зароб|грош|грив|грн|₴|кас[аиіуо](\s|$|[?.,!])|чайов|аванс|премі|штраф|винн|виплат|вихідн|графік|моя зміна|мої зміни|ставк|ціль|прогноз|salary|earn|money|\btips\b|revenue|schedule|my shift|days? off|payout/.test(plain(t)) || moneyAnswer(t, c));
-  if (!about) return '';
-  const day = (d) => `${d.key}: ${d.isWorking ? 'зміна' : 'вихідний'}`;
-  const exact = moneyAnswer(asked.at(-1), c);
-  return `Сьогодні ${c.today}. Суми в гривнях.
-Умови: ${termsText(c.terms)}
-${c.month}: зароблено ${c.sum.earned}, ставка ${c.sum.base}, від каси ${c.sum.bonus}, каса ${c.sum.revenue}, чайові ${c.sum.tips}, змін ${c.sum.worked.length}, без записаної каси ${c.sum.missing.length}, попереду змін ${c.sum.planned.length}, прогноз ${c.forecast}.
-Виплати за ${c.month}: до виплати ${c.money.due}, виплачено ${c.money.paid}, залишок ${c.money.left}, штрафи ${c.money.fines}, премії ${c.money.bonus}.
-${c.prevMonth}: зароблено ${c.prev.earned}, змін ${c.prev.worked.length}, залишок до виплати ${c.prevMoney.left}.
-${c.goal ? `Ціль: ${c.goal}. ${goalText(c.goal, c)}` : 'Ціль не задана.'}
-Зміни цього місяця: ${c.sum.worked.map((d) => `${d.key} каса ${d.revenue} зарплата ${d.total}`).join('; ') || 'немає'}.
-Найближчі дні: ${c.upcoming.slice(0, 14).map(day).join('; ')}.${exact ? `\nТочний розрахунок застосунку на останнє запитання: ${exact}` : ''}`;
+// Відповідь на питання про власні гроші чи графік. Її дає сам застосунок, до ШІ ці цифри не йдуть:
+// запити до безкоштовного Gemini можуть читати люди в Google, і його умови забороняють надсилати особисте.
+export function privateAnswer(text, c) {
+  const money = /зарплат|зароб|вихідн|винн|каса|каси|касу|salary|earn|revenue|days? off/.test(plain(text));
+  return money || !coffeeAnswer(text) ? moneyAnswer(text, c) : null;
 }

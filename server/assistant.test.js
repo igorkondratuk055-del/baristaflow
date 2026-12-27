@@ -1,22 +1,25 @@
 import { generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
 import { GET, POST } from '../api/assistant.js';
-import { askModel, checkLimit, checkNotBlocked, readBody, verifyUser } from './assistant.js';
+import { askModel, checkAllowed, checkLimit, checkRegion, readBody, verifyUser } from './assistant.js';
 
 vi.spyOn(console, 'error').mockImplementation(() => {});
 const { publicKey, privateKey } = await generateKeyPair('RS256');
 const other = await generateKeyPair('RS256');
-const token = ({ key = privateKey, aud = 'baristaflow-9183f', exp = '1h' } = {}) =>
-  new SignJWT({}).setProtectedHeader({ alg: 'RS256' }).setSubject('anna').setIssuer(`https://securetoken.google.com/${aud}`).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(key);
+const token = ({ key = privateKey, aud = 'baristaflow-9183f', exp = '1h', verified = true } = {}) =>
+  new SignJWT({ email_verified: verified }).setProtectedHeader({ alg: 'RS256' }).setSubject('anna').setIssuer(`https://securetoken.google.com/${aud}`).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(key);
 
 const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
 const good = reply(200, { candidates: [{ content: { parts: [{ text: 'думки', thought: true }, { text: 'Матча готова' }] } }] });
-const ask = (fetcher, key = 'k') => askModel({ messages: [{ role: 'user', text: 'матча' }], facts: '' }, { key, fetcher });
+const ask = (fetcher, key = 'k') => askModel({ messages: [{ role: 'user', text: 'матча' }] }, { key, fetcher });
 
 describe('хто може питати', () => {
   it('свій акаунт проходить', async () => expect(await verifyUser(`Bearer ${await token()}`, publicKey)).toBe('anna'));
   it.each([['без входу', async () => ''], ['чужий підпис', () => token({ key: other.privateKey })], ['інший проєкт', () => token({ aud: 'other' })], ['прострочений', () => token({ exp: '-1h' })]])('%s: відмова', async (_, make) => {
     await expect(verifyUser(`Bearer ${await make()}`, publicKey)).rejects.toMatchObject({ status: 401 });
+  });
+  it('без підтвердженої пошти: відмова', async () => {
+    await expect(verifyUser(`Bearer ${await token({ verified: false })}`, publicKey)).rejects.toMatchObject({ status: 403, code: 'email' });
   });
   it('спам зупиняється, інші люди не страждають', () => {
     for (let i = 0; i < 8; i++) checkLimit('spam', 1000);
@@ -27,14 +30,23 @@ describe('хто може питати', () => {
 });
 
 describe('захист ліміту ШІ', () => {
-  const registry = (blocked) => async () => reply(200, { fields: { blocked: { booleanValue: blocked } } });
-  it('заблокований не питає ШІ', async () => {
-    await expect(checkNotBlocked('anna', 'Bearer t', registry(true))).rejects.toMatchObject({ status: 403, code: 'blocked' });
+  const profile = (fields, status = 200) => async () => reply(status, { fields });
+  const adult = { aiAdult: { booleanValue: true } };
+  it('пускає лише того, хто підтвердив 18 років', async () => {
+    await checkAllowed('anna', 'Bearer t', profile(adult));
+    await checkAllowed('anna', 'Bearer t', profile({ ...adult, age: { stringValue: '20' } }));
+    for (const bad of [{}, undefined, { aiAdult: { booleanValue: false } }, { ...adult, age: { stringValue: '17' } }, { ...adult, age: { integerValue: '16' } }]) {
+      await expect(checkAllowed('anna', 'Bearer t', profile(bad))).rejects.toMatchObject({ code: 'age' });
+    }
   });
-  it('активний, новий і збій бази: пропускає', async () => {
-    await checkNotBlocked('anna', 'Bearer t', registry(false));
-    await checkNotBlocked('anna', 'Bearer t', async () => reply(404, {}));
-    await checkNotBlocked('anna', 'Bearer t', async () => { throw new Error('мережа'); });
+  it('заблокований, без профілю чи збій бази: ШІ не питаємо', async () => {
+    await expect(checkAllowed('anna', 'Bearer t', profile(null, 403))).rejects.toMatchObject({ code: 'blocked' });
+    await expect(checkAllowed('anna', 'Bearer t', profile(null, 404))).rejects.toMatchObject({ code: 'age' });
+    await expect(checkAllowed('anna', 'Bearer t', profile(null, 500))).rejects.toMatchObject({ status: 503 });
+  });
+  it('країни, де безкоштовний ШІ заборонено', () => {
+    for (const ok of ['UA', 'MD', 'US']) expect(() => checkRegion(ok)).not.toThrow();
+    for (const no of ['PL', 'DE', 'CZ', 'ES', 'IT', 'CH', 'GB', 'NO', 'RU', '', null, 'xx']) expect(() => checkRegion(no), no).toThrow('region');
   });
   it('без входу до ШІ не доходить жоден запит', async () => {
     const spy = vi.spyOn(globalThis, 'fetch');

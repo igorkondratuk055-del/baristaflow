@@ -14,31 +14,42 @@ export class HttpError extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
 }
 
-// Повертає uid лише для справжнього входу в BaristaFlow.
+// Повертає uid лише для справжнього входу в BaristaFlow з підтвердженою поштою:
+// інакше спамер створив би сотню акаунтів на вигадані адреси.
 export async function verifyUser(header, keys = googleKeys) {
   const token = /^Bearer (\S+)$/.exec(header || '')?.[1];
   if (!token) throw new HttpError(401, 'login');
+  let payload;
   try {
-    const { payload } = await jwtVerify(token, keys, { issuer: `https://securetoken.google.com/${project}`, audience: project, algorithms: ['RS256'] });
+    ({ payload } = await jwtVerify(token, keys, { issuer: `https://securetoken.google.com/${project}`, audience: project, algorithms: ['RS256'] }));
     if (!payload.sub) throw new Error('sub');
-    return payload.sub;
   } catch {
     throw new HttpError(401, 'login');
   }
+  if (payload.email_verified !== true) throw new HttpError(403, 'email');
+  return payload.sub;
 }
 
-// Заблокований акаунт не витрачає ліміт ШІ. Реєстр читаємо токеном самої людини: чужого він не відкриє.
-// Якщо база мовчить, не заважаємо: блокування даних однаково тримають правила Firestore.
-export async function checkNotBlocked(uid, header, fetcher = fetch) {
-  const url = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/artifacts/${APP_ID}/public/data/users/${encodeURIComponent(uid)}?mask.fieldPaths=blocked`;
-  let blocked = false;
-  try {
-    const res = await fetcher(url, { headers: { authorization: header }, signal: AbortSignal.timeout(3000) });
-    blocked = res.ok && (await res.json()).fields?.blocked?.booleanValue === true;
-  } catch (err) {
-    console.error('Реєстр не відповів', err.name);
-  }
-  if (blocked) throw new HttpError(403, 'blocked');
+// Умови Google: безкоштовний Gemini не можна давати людям у ЄЕЗ, Швейцарії та Британії,
+// а в останньому рядку країни, де Gemini API не працює взагалі. https://ai.google.dev/gemini-api/terms
+const NO_AI = new Set(`AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO
+AX GF GP MF MQ RE YT CH GB GG GI IM JE
+RU BY CN HK MO IR KP CU MM AF`.split(/\s+/));
+// Країну визначає Vercel за IP-адресою, підмінити цей заголовок із браузера не можна.
+export function checkRegion(country) {
+  if (!/^[A-Z]{2}$/.test(country || '') || NO_AI.has(country)) throw new HttpError(403, 'region');
+}
+
+// ШІ лише для незаблокованих, хто підтвердив 18 років. Профіль читаємо токеном самої людини,
+// тож діють правила бази: чужого вона не віддасть, а заблокованому відмовить.
+export async function checkAllowed(uid, header, fetcher = fetch) {
+  const url = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/artifacts/${APP_ID}/users/${encodeURIComponent(uid)}/profile/settings?mask.fieldPaths=age&mask.fieldPaths=aiAdult`;
+  const res = await fetcher(url, { headers: { authorization: header }, signal: AbortSignal.timeout(5000) });
+  if (res.status === 403) throw new HttpError(403, 'blocked');
+  if (!res.ok && res.status !== 404) throw new HttpError(503, 'server');
+  const { aiAdult, age } = (res.ok && (await res.json()).fields) || {};
+  const years = Number(age?.stringValue ?? age?.integerValue ?? age?.doubleValue ?? 0);
+  if (aiAdult?.booleanValue !== true || (years > 0 && years < 18)) throw new HttpError(403, 'age');
 }
 
 // Лічильник живе в пам'яті одного екземпляра функції. Це захист від випадкового спаму,
@@ -59,15 +70,13 @@ export function readBody(body) {
     .map((m) => ({ role: m.role, text: m.text.trim().slice(0, m.role === 'user' ? 600 : 3000) }));
   while (messages[0]?.role === 'model') messages.shift();
   if (messages.at(-1)?.role !== 'user') throw new HttpError(400, 'empty');
-  const facts = typeof body.facts === 'string' ? body.facts.slice(0, 5000) : '';
-  return { messages, facts };
+  return { messages };
 }
 
-export async function askModel({ messages, facts }, { key = process.env.GEMINI_API_KEY, fetcher = fetch } = {}) {
+export async function askModel({ messages }, { key = process.env.GEMINI_API_KEY, fetcher = fetch } = {}) {
   if (!key) throw new HttpError(503, 'not_connected');
-  const system = facts ? `${PERSONA}\n\nДані застосунку:\n${facts}` : PERSONA;
   const payload = JSON.stringify({
-    systemInstruction: { parts: [{ text: system }] },
+    systemInstruction: { parts: [{ text: PERSONA }] },
     contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
     generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } },
   });

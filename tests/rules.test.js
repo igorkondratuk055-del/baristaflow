@@ -12,7 +12,8 @@ const okShift = { type: 'work', revenue: 35000, tips: 200, note: '', customRate:
 const okPayout = { date: '2026-12-15', month: '2026-12', amount: 5000, kind: 'advance', note: '', by: 'self' };
 
 let env;
-const as = (uid) => env.authenticatedContext(uid).firestore();
+const now = () => Math.floor(Date.now() / 1000);
+const as = (uid, claims) => env.authenticatedContext(uid, { email_verified: true, auth_time: now(), ...claims }).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
 beforeAll(async () => {
@@ -97,10 +98,11 @@ describe('пропозиції', () => {
   const today = Math.floor(Date.now() / 86_400_000);
   const fb = (id) => `${ROOT}/public/data/feedback/${id}`;
   const msg = (uid, over = {}) => ({ uid, kind: 'idea', text: 'Темна тема', status: 'new', createdAt: serverTimestamp(), ...over });
-  it('бариста пише до 5 на день від свого імені й бачить лише своє', async () => {
+  it('бариста пише одне на день від свого імені й бачить лише своє', async () => {
     const db = as('anna');
-    for (let n = 0; n < 5; n += 1) await assertSucceeds(setDoc(doc(db, fb(`anna_${today}_${n}`)), msg('anna')));
-    await assertFails(setDoc(doc(db, fb(`anna_${today}_5`)), msg('anna')));
+    await assertFails(setDoc(doc(as('anna', { email_verified: false }), fb(`anna_${today}_0`)), msg('anna')));
+    await assertSucceeds(setDoc(doc(db, fb(`anna_${today}_0`)), msg('anna')));
+    await assertFails(setDoc(doc(db, fb(`anna_${today}_1`)), msg('anna')));
     await assertFails(setDoc(doc(db, fb(`anna_${today}_0`)), msg('anna', { text: 'заміна' })));
     await assertFails(setDoc(doc(db, fb(`anna_${today + 1}_0`)), msg('anna')));
     await assertFails(setDoc(doc(db, fb(`bohdan_${today}_0`)), msg('bohdan')));
@@ -149,5 +151,39 @@ describe('адмін', () => {
     await assertSucceeds(setDoc(doc(db, settings('bohdan')), { baseRate: 1500 }, { merge: true }));
     await assertSucceeds(setDoc(doc(db, payout('anna', 'y')), { ...okPayout, by: 'admin' }));
     await assertSucceeds(deleteDoc(doc(db, payout('anna', 'fromAdmin'))));
+  });
+});
+
+describe('захист адмінки', () => {
+  it('через 4 години після пароля чужі дані закриті, свої відкриті', async () => {
+    const db = as('boss', { auth_time: now() - 5 * 3600 });
+    await assertFails(getDocs(collection(db, `${ROOT}/public/data/users`)));
+    await assertFails(getDocs(collection(db, `${ROOT}/users/anna/shifts`)));
+    await assertFails(setDoc(doc(db, reg('anna')), { blocked: true }, { merge: true }));
+    await assertSucceeds(getDoc(doc(db, settings('boss'))));
+    await assertSucceeds(getDoc(doc(db, `${ROOT}/admins/boss`)));
+  });
+  it('новий акаунт без підтвердженої пошти не потрапляє до списку, але працює зі своїм', async () => {
+    const db = as('fake', { email_verified: false });
+    await assertFails(setDoc(doc(db, reg('fake')), { userName: 'Спам' }, { merge: true }));
+    await assertSucceeds(setDoc(doc(db, settings('fake')), { userName: 'Нова', baseRate: 1330 }));
+    await assertSucceeds(setDoc(doc(db, shift('fake')), okShift));
+  });
+});
+
+describe('видалення свого акаунта', () => {
+  it('стирає все у правильному порядку', async () => {
+    const db = as('anna');
+    await assertFails(deleteDoc(doc(db, reg('anna'))));
+    await assertFails(deleteDoc(doc(db, payout('anna', 'fromAdmin'))));
+    await assertFails(deleteDoc(doc(as('anna', { auth_time: now() - 3600 }), settings('anna'))));
+    await assertSucceeds(deleteDoc(doc(db, shift('anna'))));
+    await assertSucceeds(deleteDoc(doc(db, settings('anna'))));
+    await assertSucceeds(deleteDoc(doc(db, payout('anna', 'fromAdmin'))));
+    await assertSucceeds(deleteDoc(doc(db, reg('anna'))));
+  });
+  it('чужого не стерти, а заблокований не зніме блокування', async () => {
+    for (const path of [settings('bohdan'), reg('bohdan')]) await assertFails(deleteDoc(doc(as('anna'), path)));
+    for (const path of [settings('banned'), reg('banned')]) await assertFails(deleteDoc(doc(as('banned'), path)));
   });
 });
