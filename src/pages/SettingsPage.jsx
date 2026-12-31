@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { LogOut, Palette, Shield, ShieldCheck, Trash2, User } from 'lucide-react';
+import { LogOut, Store, Palette, Shield, ShieldCheck, Trash2, User } from 'lucide-react';
 import { t } from '../lib/i18n.js';
-import { pickTerms, toNumber } from '../lib/payroll.js';
+import { changeJob, pickTerms, toNumber } from '../lib/payroll.js';
 import { seasonOf } from '../lib/themes.js';
+import JobForm from '../components/JobForm.jsx';
 import LangPicker from '../components/LangPicker.jsx';
 import LookPicker from '../components/LookPicker.jsx';
 import { PayTermsForm } from '../components/TermsForm.jsx';
@@ -40,12 +41,19 @@ export function LookSettings({ look, lang, today, onLook, onLang }) {
   );
 }
 
-export default function SettingsPage({ data, actions, today, prefs, onLogout, onDelete, onDev }) {
+export default function SettingsPage({ data, actions, today, prefs, onLogout, onDelete, onDev, onJoin }) {
   const toast = useToast();
   const [privacy, setPrivacy] = useState(false);
+  const [moving, setMoving] = useState(false);
   const { settings } = data;
   return (
     <div className="mx-auto max-w-2xl space-y-5">
+      <section className="card flex flex-wrap items-center gap-3 p-4 sm:px-6" aria-label={t("Кав'ярня")}>
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-ink"><Store className="size-5" /></span>
+        <span className="min-w-48 flex-1"><b className="block truncate">{settings.coffeeShopName || t('Назву не вказано')}</b><span className="text-xs text-dim">{t('Перейшли на інше місце? Усе міняється в одному вікні.')}</span></span>
+        <button type="button" className="btn btn-primary w-full sm:w-auto" onClick={() => setMoving(true)}>{t("Нова кав'ярня")}</button>
+      </section>
+
       <section className="card p-4 sm:p-6" aria-label={t('Профіль та умови оплати')}>
         <h1 className="mb-4 flex items-center gap-2 text-xl font-bold"><User className="size-5 text-accent-ink" /> {t('Профіль та умови оплати')}</h1>
         <PayTermsForm key={JSON.stringify(pickTerms(settings))} settings={settings} today={today} startDate={settings.workStartDate || ''} onSave={(patch) => { actions.saveSettings(patch); toast(t('Налаштування збережено! ☁️')); }} />
@@ -58,15 +66,21 @@ export default function SettingsPage({ data, actions, today, prefs, onLogout, on
 
       <section className="card p-4 sm:p-6" aria-label={t('Особисті дані')}>
         <h2 className="mb-4 text-lg font-bold">{t('Особисті дані')}</h2>
-        <ProfileForm settings={settings} onSave={(patch) => { actions.saveSettings(patch); toast(t('Профіль збережено')); }} />
+        <ProfileForm key={settings.coffeeShopName} settings={settings} onSave={(patch) => { actions.saveSettings(patch); toast(t('Профіль збережено')); }} />
         <div className="mt-6 flex flex-wrap justify-between gap-2 border-t border-line pt-4">
+          {onJoin ? <button type="button" className="btn btn-primary w-full" onClick={onJoin}>{t('Створити акаунт ☕')}</button> : <>
           <button type="button" className="btn btn-quiet" onClick={onDev}><Shield className="size-4" /> {t('Інтерфейс розробника')}</button>
-          <button type="button" className="btn btn-danger" onClick={onLogout}><LogOut className="size-4" /> {t('Вийти')}</button>
+          <button type="button" className="btn btn-danger" onClick={onLogout}><LogOut className="size-4" /> {t('Вийти')}</button></>}
           <button type="button" className="btn w-full text-dim hover:text-ink" onClick={() => setPrivacy(true)}><ShieldCheck className="size-4" /> {t('Хто бачить мої дані')}</button>
           {onDelete && <button type="button" className="btn w-full text-dim hover:text-bad" onClick={onDelete}><Trash2 className="size-4" /> {t('Видалити мій акаунт')}</button>}
         </div>
       </section>
 
+      {moving && (
+        <Sheet title={t("Нова кав'ярня")} subtitle={t('Змініть лише те, що відрізняється.')} onClose={() => setMoving(false)}>
+          <JobForm settings={settings} today={today} onSave={(job) => { actions.saveSettings(changeJob(settings, job)); setMoving(false); toast(t("Готово! Тепер рахую за умовами нової кав'ярні.")); }} />
+        </Sheet>
+      )}
       {privacy && (
         <Sheet title={t('Хто бачить мої дані')} onClose={() => setPrivacy(false)}>
           <div className="space-y-3 text-sm">

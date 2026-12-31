@@ -14,6 +14,7 @@ export function useUserData(uid) {
   const [payouts, setPayouts] = useState([]);
 
   useEffect(() => {
+    if (!uid) return undefined; // приклад без акаунта базу не чіпає
     const stops = [
       onSnapshot(
         paths.settings(uid),

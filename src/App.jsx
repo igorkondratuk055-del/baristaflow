@@ -6,14 +6,16 @@ import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
 import { monthOf, toKey } from './lib/dates.js';
+import { demoData, demoMonth } from './lib/demo.js';
 import { L, LANGS, loadLang, setLang, t } from './lib/i18n.js';
 import { resolveLook } from './lib/themes.js';
 import { SeasonBackdrop } from './components/Season.jsx';
 import LangPicker from './components/LangPicker.jsx';
-import { Sheet, ToastProvider, useToast } from './components/ui.jsx';
+import { hushToast, Sheet, ToastProvider, useToast } from './components/ui.jsx';
 import Suggest from './components/Suggest.jsx';
 import DeleteAccount from './components/DeleteAccount.jsx';
 import VerifyEmail from './components/VerifyEmail.jsx';
+import Join from './components/Join.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
 import Auth, { pending } from './pages/Auth.jsx';
@@ -67,25 +69,36 @@ function useOnline() {
   return online;
 }
 
-function Main({ user, look, setLook, lang, onLang }) {
+// У прикладі нічого не зберігається: кожна спроба запису пропонує акаунт.
+function demoActions(join) {
+  const ask = () => { hushToast(); join(); };
+  return { saveSettings: ask, saveShift: ask, resetShift: ask, addPayout: ask, removePayout: ask, canRemove: () => true };
+}
+
+// Без user показує приклад: усе гортається, а будь-який запис веде до створення акаунта.
+function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
+  const demo = !user;
   const toast = useToast();
   const today = useToday();
   const online = useOnline();
-  const data = useUserData(user.uid);
+  const live = useUserData(user?.uid);
+  const sample = useMemo(() => (demo ? demoData(today) : null), [demo, today, lang]); // lang: назви в прикладі теж перекладено
+  const data = sample || live;
   const [blocked, setBlocked] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [devLogin, setDevLogin] = useState(false);
   const [devOpen, setDevOpen] = useState(false); // скидається після перезавантаження
   const [tab, setTab] = useState('schedule');
-  const [month, setMonth] = useState(() => monthOf(today));
+  const [month, setMonth] = useState(() => (demo ? demoMonth(today) : monthOf(today)));
   const [day, setDay] = useState(null);
   const [messages, setMessages] = useState([]);
   const [unsynced, setUnsynced] = useState(false);
-  const [sheet, setSheet] = useState(null); // 'install' | 'look' | 'lang' | 'suggest' | 'verify'
+  const [sheet, setSheet] = useState(null); // 'install' | 'look' | 'lang' | 'suggest' | 'verify' | 'join'
   const [deleting, setDeleting] = useState(false);
-  const [verified, setVerified] = useState(user.emailVerified);
+  const [verified, setVerified] = useState(demo || user.emailVerified);
 
-  const actions = useMemo(() => makeActions(user.uid, 'self', (m) => toast(m, 'error')), [user.uid, toast]);
+  const join = useCallback(() => setSheet('join'), []);
+  const actions = useMemo(() => (user ? makeActions(user.uid, 'self', (m) => toast(m, 'error')) : demoActions(join)), [user, toast, join]);
   const { settings, status } = data;
 
   // Пошту підтверджують у листі, тож після повернення на вкладку питаємо сервер ще раз.
@@ -113,6 +126,7 @@ function Main({ user, look, setLook, lang, onLang }) {
 
   // Права визначає сервер. Ці підписки лише вирішують, що показати.
   useEffect(() => {
+    if (!user) return undefined;
     const stopRegistry = onSnapshot(paths.registry(user.uid), (snap) => {
       const now = snap.data()?.blocked === true;
       // Після розблокування підписки на дані треба відкрити заново.
@@ -120,13 +134,14 @@ function Main({ user, look, setLook, lang, onLang }) {
     }, () => {});
     const stopAdmin = onSnapshot(paths.admin(user.uid), (snap) => setIsAdmin(snap.exists()), () => setIsAdmin(false));
     return () => { stopRegistry(); stopAdmin(); };
-  }, [user.uid]);
+  }, [user]);
 
   useEffect(() => {
     if (status === 'ready' && settings.theme) setLook({ theme: settings.theme, seasonOverride: settings.seasonOverride || 'auto' });
   }, [status, settings.theme, settings.seasonOverride, setLook]);
 
   useEffect(() => { if (status === 'ready' && settings.lang) onLang(settings.lang); }, [status, settings.lang, onLang]);
+
   useEffect(() => {
     if (status !== 'missing' || !pending.settings) return;
     actions.saveSettings(pending.settings);
@@ -136,7 +151,7 @@ function Main({ user, look, setLook, lang, onLang }) {
   // Контакти для адміна. Суми сюди не пишемо: адмін-панель рахує їх із самих змін.
   const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '', settings.age || '']);
   useEffect(() => {
-    if (status !== 'ready' || !settings.userName || blocked || deleting) return;
+    if (!user || status !== 'ready' || !settings.userName || blocked || deleting) return;
     const [userName, phone, coffeeShopName, age] = JSON.parse(contact);
     setDoc(paths.registry(user.uid), { userName, phone, coffeeShopName, age, email: user.email || '', lastActive: new Date().toISOString() }, { merge: true })
       .catch((err) => console.warn('Реєстр не оновлено:', err.code));
@@ -172,8 +187,8 @@ function Main({ user, look, setLook, lang, onLang }) {
 
   const prefs = {
     look, lang,
-    onLook: (patch) => { setLook(patch); actions.saveSettings({ theme: look.theme, seasonOverride: look.choice, ...patch }); },
-    onLang: async (next) => { if (await onLang(next)) actions.saveSettings({ lang: next }); },
+    onLook: (patch) => { setLook(patch); if (!demo) actions.saveSettings({ theme: look.theme, seasonOverride: look.choice, ...patch }); },
+    onLang: async (next) => { if (await onLang(next) && !demo) actions.saveSettings({ lang: next }); },
   };
   const quick = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-sunken text-xs font-semibold hover:border-accent';
   const langButton = (extra) => <button type="button" className={`${quick} ${extra}`} aria-label={t('Мова')} title={t('Мова')} onClick={() => setSheet('lang')}>{LANGS.find((l) => l.id === lang).short}</button>;
@@ -195,11 +210,11 @@ function Main({ user, look, setLook, lang, onLang }) {
         </div>
         <div className="mt-4 space-y-2 border-t border-line pt-4">
           <button type="button" className={`${quick} w-full justify-start px-3`} onClick={() => setSheet('install')}><Smartphone className="size-4 text-accent-ink" /> {t('Встановити на телефон')}</button>
-          <button type="button" className={`${quick} w-full justify-start px-3`} onClick={() => setSheet('suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button>
+          <button type="button" className={`${quick} w-full justify-start px-3`} onClick={() => setSheet(demo ? 'join' : 'suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button>
           <div className="flex gap-2">
             <button type="button" className={`${quick} flex-1`} onClick={() => setSheet('look')}><Palette className="size-4 text-accent-ink" /> {t('Теми')}</button>
             {langButton('w-11')}
-            <button type="button" className={`${quick} w-11 text-bad`} aria-label={t('Вийти')} title={t('Вийти')} onClick={logout}><LogOut className="size-4" /></button>
+            {!demo && <button type="button" className={`${quick} w-11 text-bad`} aria-label={t('Вийти')} title={t('Вийти')} onClick={logout}><LogOut className="size-4" /></button>}
           </div>
           <div className="flex items-center justify-between pt-1 text-xs text-dim">
             <span>by NuBase_3D</span>
@@ -223,15 +238,24 @@ function Main({ user, look, setLook, lang, onLang }) {
         <main className="mx-auto w-full max-w-5xl min-w-0 px-3 pt-4 pb-28 sm:px-4 md:py-5">
           {!online && <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-warn/40 bg-surface px-4 py-2.5 text-sm text-warn"><WifiOff className="size-4 shrink-0" /> {t('Немає інтернету. Записи збережуться на пристрої й надішлються пізніше.')}</p>}
           {!verified && <button type="button" className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-xl border border-accent/50 bg-surface px-4 text-left text-sm font-semibold" onClick={() => setSheet('verify')}><MailCheck className="size-4 shrink-0 text-accent-ink" /> {t('Підтвердіть пошту')}</button>}
+          {demo && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-accent/50 bg-surface p-3 pl-4">
+              <p className="min-w-48 flex-1 text-sm"><b>{t('Це приклад із вигаданими цифрами.')}</b> <span className="text-dim">{t('Гортайте все. Для своїх записів потрібен акаунт.')}</span></p>
+              <span className="flex gap-2">
+                <button type="button" className="btn btn-primary" onClick={() => onAuth('register')}>{t('Створити акаунт')}</button>
+                <button type="button" className="btn btn-quiet" onClick={() => onAuth('login')}>{t('Увійти')}</button>
+              </span>
+            </div>
+          )}
           <Suspense fallback={<p className="p-10 text-center text-dim">{t('Завантажую…')}</p>}>
             {active === 'schedule' && <Schedule {...shared} season={look.season} />}
             {active === 'salary' && <Salary {...shared} />}
             {active === 'cash' && <Cash {...shared} />}
-            {active === 'assistant' && <Assistant data={data} actions={actions} user={user} verified={verified} onVerified={checkVerified} today={today} messages={messages} setMessages={setMessages} />}
-            {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onLogout={logout} onDelete={isAdmin ? null : () => setDeleting(true)} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
+            {active === 'assistant' && <Assistant data={data} actions={actions} user={user} verified={verified} onVerified={checkVerified} today={today} messages={messages} setMessages={setMessages} onJoin={demo ? join : undefined} />}
+            {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onJoin={demo ? join : undefined} onLogout={logout} onDelete={demo || isAdmin ? null : () => setDeleting(true)} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
             {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}
           </Suspense>
-          {active === 'settings' && <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-dim md:hidden"><button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink hover:border-accent" onClick={() => setSheet('suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a><span className="w-full text-center">by NuBase_3D</span></div>}
+          {active === 'settings' && <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-dim md:hidden"><button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-ink hover:border-accent" onClick={() => setSheet(demo ? 'join' : 'suggest')}><MessageSquarePlus className="size-4 text-accent-ink" /> {t('Пропозиція')}</button><a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-accent/60 bg-accent/15 px-5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent hover:text-on-accent"><Heart className="size-4 fill-current" /> {t('Підтримати')}</a><span className="w-full text-center">by NuBase_3D</span></div>}
         </main>
       </div>
 
@@ -243,6 +267,7 @@ function Main({ user, look, setLook, lang, onLang }) {
         ))}
       </nav>
 
+      {sheet === 'join' && <Join onAuth={onAuth} onClose={() => setSheet(null)} />}
       {sheet === 'suggest' && <Suggest user={user} verified={verified} onVerified={checkVerified} onClose={() => setSheet(null)} />}
       {sheet === 'verify' && <Sheet title={user.email} onClose={() => setSheet(null)}><VerifyEmail user={user} onVerified={checkVerified} /></Sheet>}
       {sheet === 'lang' && <Sheet title={t('Мова')} onClose={() => setSheet(null)}><LangPicker value={lang} onChange={(next) => { setSheet(null); prefs.onLang(next); }} /></Sheet>}
@@ -297,6 +322,9 @@ export default function App() {
   useEffect(() => { onLang(localStorage.getItem('bf:lang') || 'uk'); }, [onLang]);
   useEffect(() => { if (lang) document.documentElement.lang = lang; auth.languageCode = lang || 'uk'; }, [lang]);
   const [user, setUser] = useState(undefined);
+  // Хто вперше тут, бачить приклад. Хто вже входив на цьому пристрої, одразу форму входу.
+  const [gate, setGate] = useState(() => (localStorage.getItem('bf:known') ? 'login' : null));
+  const goAuth = useCallback((next) => { setGate(next); window.scrollTo(0, 0); }, []);
   const today = useToday();
   const [picked, setPicked] = useState(() => ({ theme: localStorage.getItem('bf:theme') || 'season', seasonOverride: localStorage.getItem('bf:season') || 'auto' }));
   const setLook = useCallback((patch) => setPicked((prev) => ({ ...prev, ...patch })), []);
@@ -315,7 +343,7 @@ export default function App() {
   return (
     <ToastProvider>
       <SeasonBackdrop season={look.season} />
-      {user === undefined || !lang ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : <Auth today={today} lang={lang} onLang={onLang} />}
+      {user === undefined || !lang ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : gate ? <Auth key={gate} start={gate} today={today} lang={lang} onLang={onLang} onDemo={() => goAuth(null)} /> : <Main key="demo" look={look} setLook={setLook} lang={lang} onLang={onLang} onAuth={goAuth} />}
     </ToastProvider>
   );
 }

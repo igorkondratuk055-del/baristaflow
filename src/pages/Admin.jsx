@@ -11,6 +11,7 @@ import Calendar from '../components/Calendar.jsx';
 import DayModal from '../components/DayModal.jsx';
 import FeedbackList from '../components/FeedbackList.jsx';
 import Payouts from '../components/Payouts.jsx';
+import Signups from '../components/Signups.jsx';
 import { PayTermsForm } from '../components/TermsForm.jsx';
 import { downloadCsv, Empty, MonthNav, Row, Sheet, StatCard, useToast } from '../components/ui.jsx';
 
@@ -194,6 +195,8 @@ export default function Admin({ user, today, onExit }) {
         <StatCard icon={Ban} tone="text-bad" label={t('Заблоковано')} value={counts.blocked} />
       </div>
       {failed > 0 && <p role="alert" className="text-sm text-bad">{t('Не завантажилось записів: {0} з {1}. Суми вище неповні, оновіть їх.', failed, rows.length)}</p>}
+
+      <Signups user={user} people={people} today={today} />
 
       <FeedbackList people={people} onOpen={setOpenUid} />
 

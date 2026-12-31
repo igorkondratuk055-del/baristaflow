@@ -30,7 +30,7 @@ async function askAI(history) {
 // Лише **жирний**. HTML від моделі ніколи не виконується.
 const Rich = ({ text }) => text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
 
-export default function Assistant({ data, actions, user, verified, onVerified, today, messages, setMessages }) {
+export default function Assistant({ data, actions, user, verified, onVerified, today, messages, setMessages, onJoin }) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef(null);
@@ -83,7 +83,8 @@ export default function Assistant({ data, actions, user, verified, onVerified, t
         {busy && <p className="w-max animate-pulse rounded-2xl border border-line bg-sunken px-4 py-2.5 text-sm">{t('Думаю... ☕')}</p>}
         {!ready && (
           <div className="rounded-2xl border border-accent/50 bg-surface p-4 text-sm">
-            {minor ? <p>{t('За віком у вашому профілі ШІ недоступний. Рецепти й розрахунки з памʼяті застосунку працюють.')}</p>
+            {onJoin ? <div className="space-y-3"><p>{t('Живий ШІ відповідає тим, хто має акаунт. Рецепти й розрахунки з прикладу можна питати вже зараз.')}</p><button type="button" className="btn btn-primary w-full" onClick={onJoin}>{t('Створити акаунт ☕')}</button></div>
+              : minor ? <p>{t('За віком у вашому профілі ШІ недоступний. Рецепти й розрахунки з памʼяті застосунку працюють.')}</p>
               : !verified ? <VerifyEmail user={user} onVerified={onVerified} />
               : (
                 <div className="space-y-3">

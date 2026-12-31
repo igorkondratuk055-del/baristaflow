@@ -53,6 +53,23 @@ export const paths = {
   payout: (uid, id) => doc(db, ...ROOT, 'users', uid, 'payouts', id),
 };
 
+// Коли акаунти з'явилися в реєстрі. Дату ставить сам сервер, тож підробити її не можна,
+// але браузерна бібліотека її не показує, тому беремо через REST. Пускає лише адміна.
+export async function registrySince(user) {
+  const host = USE_EMULATORS ? 'http://127.0.0.1:8080' : 'https://firestore.googleapis.com';
+  const base = `${host}/v1/projects/${app.options.projectId}/databases/(default)/documents/${ROOT.join('/')}/public/data/users?pageSize=300&mask.fieldPaths=lastActive`;
+  const dates = [];
+  let next = '';
+  do {
+    const res = await fetch(base + (next && `&pageToken=${encodeURIComponent(next)}`), { headers: { authorization: `Bearer ${await user.getIdToken()}` } });
+    if (!res.ok) throw new Error(`http ${res.status}`);
+    const page = await res.json();
+    dates.push(...(page.documents || []).map((d) => d.createTime));
+    next = page.nextPageToken || '';
+  } while (next);
+  return dates;
+}
+
 // true, якщо всі локальні записи дійшли до сервера.
 export async function allSynced(ms = 4000) {
   return Promise.race([
@@ -76,5 +93,6 @@ export async function logoutAndWipe() {
   Object.keys(localStorage)
     .filter((k) => k.startsWith('bf:') && k !== 'bf:theme' && k !== 'bf:season' && k !== 'bf:lang')
     .forEach((k) => localStorage.removeItem(k));
+  localStorage.setItem('bf:known', '1'); // тут уже входили, тож замість прикладу покажемо вхід
   window.location.reload();
 }

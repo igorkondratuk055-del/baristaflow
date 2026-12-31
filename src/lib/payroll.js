@@ -82,6 +82,19 @@ export function changeSchedule(settings, next, from) {
   };
 }
 
+// Перехід в іншу кав'ярню одним записом. Усе до дати start рахується за старими умовами.
+// last: остання зміна на старому місці, якщо між роботами була перерва.
+export function changeJob(settings, { shop, terms, on, off, start, last }) {
+  const gap = last && addDays(last, 1) < start
+    ? changeSchedule(settings, { anchorDate: '', on, off }, addDays(last, 1)) // без дати відліку змін немає
+    : null;
+  return {
+    coffeeShopName: shop,
+    ...changeTerms(settings, terms, start),
+    ...changeSchedule(gap ? { ...settings, ...gap } : settings, { anchorDate: start, on, off }, start),
+  };
+}
+
 function ladderOf(terms) {
   if (terms.bonusMode === 'tiered') {
     return [

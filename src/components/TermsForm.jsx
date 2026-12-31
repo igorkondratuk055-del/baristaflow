@@ -5,7 +5,7 @@ import { L, t as tr } from '../lib/i18n.js';
 import { calcBonus, changeSchedule, changeTerms, pickSchedule, pickTerms, toNumber, uah } from '../lib/payroll.js';
 import { Field, MoneyInput } from './ui.jsx';
 
-const MODES = [
+export const MODES = [
   { id: 'ladder', label: L('Шкала (драбинка)') },
   { id: 'none', label: L('Без % (тільки ставка)') },
   { id: 'single', label: L('Фіксований %') },
@@ -38,24 +38,23 @@ function EffectiveFrom({ value, onChange, today }) {
 const resolveFrom = (v, today) =>
   v.kind === 'all' ? null : v.kind === 'month' ? `${monthOf(today)}-01` : v.kind === 'date' ? v.date : today;
 
-// startDate вмикає поле «Дата початку роботи» (сторінка налаштувань).
-export function PayTermsForm({ settings, today, onSave, startDate }) {
-  const [start, setStart] = useState(startDate || '');
-  const [t, setT] = useState(() => {
-    const p = pickTerms(settings);
-    return {
-      ...p,
-      baseRate: show(p.baseRate), singlePercent: show(p.singlePercent), tierThreshold: show(p.tierThreshold),
-      tierLowPercent: show(p.tierLowPercent), tierHighPercent: show(p.tierHighPercent), bonusSplit: String(p.bonusSplit),
-      bonusTiers: (p.bonusTiers || []).map((x) => ({ min: show(x.min), percent: show(x.percent) })),
-    };
-  });
-  const [from, setFrom] = useState({ kind: 'today', date: today });
-  const set = (patch) => setT((prev) => ({ ...prev, ...patch }));
-  const setTier = (i, patch) => set({ bonusTiers: t.bonusTiers.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+// Поля вводу тримають рядки, щоб можна було писати «12,5». cleanTerms робить із них числа.
+export function draftTerms(settings) {
+  const p = pickTerms(settings);
+  return {
+    ...p,
+    baseRate: show(p.baseRate), singlePercent: show(p.singlePercent), tierThreshold: show(p.tierThreshold),
+    tierLowPercent: show(p.tierLowPercent), tierHighPercent: show(p.tierHighPercent), bonusSplit: String(p.bonusSplit),
+    bonusTiers: (p.bonusTiers || []).map((x) => ({ min: show(x.min), percent: show(x.percent) })),
+  };
+}
+export function cleanTerms(t) {
   const percent = (v) => Math.min(100, toNumber(v));
-
-  const clean = {
+  const tiers = t.bonusTiers
+    .filter((x) => x.min.trim() !== '' || x.percent.trim() !== '')
+    .map((x) => ({ min: toNumber(x.min), percent: percent(x.percent) }))
+    .sort((a, b) => a.min - b.min);
+  return {
     baseRate: toNumber(t.baseRate),
     bonusMode: t.bonusMode,
     singlePercent: percent(t.singlePercent),
@@ -63,23 +62,19 @@ export function PayTermsForm({ settings, today, onSave, startDate }) {
     tierLowPercent: percent(t.tierLowPercent),
     tierHighPercent: percent(t.tierHighPercent),
     bonusSplit: Number(t.bonusSplit) || 1,
-    bonusTiers: t.bonusTiers
-      .filter((x) => x.min.trim() !== '' || x.percent.trim() !== '')
-      .map((x) => ({ min: toNumber(x.min), percent: percent(x.percent) }))
-      .sort((a, b) => a.min - b.min),
+    bonusTiers: tiers.length ? tiers : [{ min: 0, percent: 0 }],
   };
-  if (!clean.bonusTiers.length) clean.bonusTiers = [{ min: 0, percent: 0 }];
+}
 
+export function TermsFields({ t, set, title, modes = MODES }) {
+  const setTier = (i, patch) => set({ bonusTiers: t.bonusTiers.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const clean = cleanTerms(t);
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...changeTerms(settings, clean, resolveFrom(from, today)), ...(startDate === undefined ? {} : { workStartDate: start }) }); }}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={tr('Базова ставка за зміну, ₴')}><MoneyInput value={t.baseRate} onChange={(v) => set({ baseRate: v })} required /></Field>
-        {startDate !== undefined && <Field label={tr('Дата початку роботи')}><input type="date" className="field" value={start} onChange={(e) => setStart(e.target.value)} /></Field>}
-      </div>
+    <>
       <div>
-        <p className="mb-2 text-sm font-medium">{tr('Режим бонусу від каси')}</p>
-        <div role="radiogroup" aria-label={tr('Режим бонусу від каси')} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {MODES.map((m) => (
+        <p className="mb-2 text-sm font-medium">{title}</p>
+        <div role="radiogroup" aria-label={title} className={`grid gap-2 ${modes.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'}`}>
+          {modes.map((m) => (
             <button key={m.id} type="button" role="radio" aria-checked={t.bonusMode === m.id} onClick={() => set({ bonusMode: m.id })} className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-medium sm:text-sm ${t.bonusMode === m.id ? 'border-accent bg-accent/18 text-accent-ink' : 'border-line bg-sunken hover:border-accent'}`}>{tr(m.label)}</button>
           ))}
         </div>
@@ -124,9 +119,38 @@ export function PayTermsForm({ settings, today, onSave, startDate }) {
           </div>
         </>
       )}
+    </>
+  );
+}
+
+// startDate вмикає поле «Дата початку роботи» (сторінка налаштувань).
+export function PayTermsForm({ settings, today, onSave, startDate }) {
+  const [start, setStart] = useState(startDate || '');
+  const [t, setT] = useState(() => draftTerms(settings));
+  const [from, setFrom] = useState({ kind: 'today', date: today });
+  const set = (patch) => setT((prev) => ({ ...prev, ...patch }));
+
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...changeTerms(settings, cleanTerms(t), resolveFrom(from, today)), ...(startDate === undefined ? {} : { workStartDate: start }) }); }}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={tr('Базова ставка за зміну, ₴')}><MoneyInput value={t.baseRate} onChange={(v) => set({ baseRate: v })} required /></Field>
+        {startDate !== undefined && <Field label={tr('Дата початку роботи')}><input type="date" className="field" value={start} onChange={(e) => setStart(e.target.value)} /></Field>}
+      </div>
+      <TermsFields t={t} set={set} title={tr('Режим бонусу від каси')} />
       <EffectiveFrom value={from} onChange={setFrom} today={today} />
       <button type="submit" className="btn btn-primary w-full">{tr('Зберегти налаштування')}</button>
     </form>
+  );
+}
+
+export function SchedulePreview({ start, on, off }) {
+  return (
+    <div className="grid grid-cols-7 gap-1" aria-hidden="true">
+      {Array.from({ length: 14 }, (_, i) => {
+        const works = i % (on + off) < on;
+        return <span key={i} className={`rounded-lg py-2 text-center text-xs ${works ? 'bg-accent text-on-accent font-semibold' : 'bg-sunken text-dim'}`}>{Number(addDays(start, i).slice(8))}</span>;
+      })}
+    </div>
   );
 }
 
@@ -149,14 +173,7 @@ export function ScheduleForm({ settings, today, onSave }) {
       <Field label={tr('Перший робочий день у циклі')} hint={tr('Будь-який день, з якого починається ваша серія змін.')}>
         <input type="date" required className="field" value={anchor} onChange={(e) => setAnchor(e.target.value)} />
       </Field>
-      {anchor && (
-        <div className="grid grid-cols-7 gap-1" aria-hidden="true">
-          {Array.from({ length: 14 }, (_, i) => {
-            const works = i % (on + off) < on;
-            return <span key={i} className={`rounded-lg py-2 text-center text-xs ${works ? 'bg-accent text-on-accent font-semibold' : 'bg-sunken text-dim'}`}>{Number(addDays(anchor, i).slice(8))}</span>;
-          })}
-        </div>
-      )}
+      {anchor && <SchedulePreview start={anchor} on={on} off={off} />}
       <EffectiveFrom value={from} onChange={setFrom} today={today} />
       <button type="submit" className="btn btn-primary w-full">{tr('Застосувати графік')}</button>
     </form>

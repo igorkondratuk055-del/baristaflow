@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
-import { Coffee, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { Coffee, Eye, EyeOff, Lock, Mail, Play, ShieldCheck } from 'lucide-react';
 import { auth } from '../firebase.js';
 import { L, LANGS, t } from '../lib/i18n.js';
 import { Field, Segmented, useToast } from '../components/ui.jsx';
@@ -30,10 +30,10 @@ export function Brand({ children }) {
 // Профіль із форми реєстрації. Main збереже його, щойно акаунт створиться.
 export const pending = { settings: null };
 
-export default function Auth({ today, lang, onLang }) {
+export default function Auth({ start, today, lang, onLang, onDemo }) {
   const [f, setF] = useState(() => emptyProfile(today));
   const toast = useToast();
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState(start);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
@@ -95,6 +95,7 @@ export default function Auth({ today, lang, onLang }) {
           <button className="btn btn-primary min-h-12 w-full" disabled={busy}>{busy ? t('Зачекайте...') : isNew ? t('Створити акаунт ☕') : t('Увійти в BaristaFlow')}</button>
           {!isNew && <button type="button" className="btn w-full text-dim hover:text-ink" onClick={reset}>{t('Забули пароль?')}</button>}
         </form>
+        <button type="button" className="btn btn-quiet mt-3 w-full" onClick={onDemo}><Play className="size-4 text-accent-ink" /> {t('Подивитися без реєстрації')}</button>
         <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4 text-xs text-dim">
           <span className="flex items-center gap-1.5"><ShieldCheck className="size-4 text-good" /> by NuBase_3D</span>
           <select aria-label={t('Мова')} value={lang} onChange={(e) => onLang(e.target.value)} className="min-h-10 rounded-xl border border-line bg-sunken px-2.5 font-semibold text-ink">

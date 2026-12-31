@@ -4,13 +4,20 @@ import { monthLabel, shiftMonth } from '../lib/dates.js';
 import { t as tr } from '../lib/i18n.js';
 
 // ---------- Сповіщення ----------
+// Екрани кажуть «Записано» одразу після дії. У прикладі запису немає, тож це сповіщення гасимо.
+let hushed = false;
+export function hushToast() {
+  hushed = true;
+  setTimeout(() => { hushed = false; });
+}
+
 const ToastContext = createContext(() => {});
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null);
   const ref = useRef(null);
-  const show = useCallback((message, type = 'ok') => setToast({ message, type, id: Math.random() }), []);
+  const show = useCallback((message, type = 'ok') => { if (!hushed) setToast({ message, type, id: Math.random() }); }, []);
   useEffect(() => {
     if (!toast) return undefined;
     // popover показує сповіщення поверх відкритих діалогів
