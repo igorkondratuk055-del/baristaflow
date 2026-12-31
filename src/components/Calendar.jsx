@@ -1,6 +1,7 @@
 import { calendarKeys, dayLabel, monthOf, weekdays } from '../lib/dates.js';
+import { getCurrency } from '../lib/currency.js';
 import { t } from '../lib/i18n.js';
-import { dayInfo, uah } from '../lib/payroll.js';
+import { dayInfo, price } from '../lib/payroll.js';
 
 const short = (n) => String(Math.round(n));
 
@@ -25,7 +26,7 @@ export default function Calendar({ month, settings, shifts, today, onPick }) {
               : d.revenue > 0
                 ? 'border-good/45 bg-good/12'
                 : 'border-accent/50 bg-accent/14';
-          const status = off ? t('вихідний') : `${d.type === 'extra' ? t('заміна') : t('зміна')}, ${d.revenue ? t('каса {0}, зарплата {1}', uah(d.revenue), uah(d.total)) : needsRevenue ? t('каса не записана') : t('заплановано')}`;
+          const status = off ? t('вихідний') : `${d.type === 'extra' ? t('заміна') : t('зміна')}, ${d.revenue ? t('каса {0}, зарплата {1}', price(d.revenue), price(d.total)) : needsRevenue ? t('каса не записана') : t('заплановано')}`;
           return (
             <button
               key={key}
@@ -41,7 +42,7 @@ export default function Calendar({ month, settings, shifts, today, onPick }) {
               </span>
               <span className="min-w-0 text-center text-[0.625rem] leading-tight tracking-tight sm:text-left sm:text-xs sm:tracking-normal">
                 {off ? <span className="opacity-80">{t('Вих')}</span>
-                  : d.revenue > 0 ? <><b className="block truncate text-good">{short(d.total)}<span className="hidden sm:inline"> ₴</span></b><span className="hidden truncate text-[0.625rem] text-dim sm:block">{t('Каса: {0}', short(d.revenue))}</span></>
+                  : d.revenue > 0 ? <><b className="block truncate text-good">{short(d.total)}<span className="hidden sm:inline"> {getCurrency().sign}</span></b><span className="hidden truncate text-[0.625rem] text-dim sm:block">{t('Каса: {0}', short(d.revenue))}</span></>
                     : needsRevenue ? <span className="text-warn">{t('каса?')}</span> : <span>{t('Зміна')}</span>}
               </span>
             </button>

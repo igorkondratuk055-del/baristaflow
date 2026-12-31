@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { addDays, dayLabel, monthOf } from '../lib/dates.js';
 import { L, t as tr } from '../lib/i18n.js';
-import { calcBonus, changeSchedule, changeTerms, pickSchedule, pickTerms, toNumber, uah } from '../lib/payroll.js';
-import { Field, MoneyInput } from './ui.jsx';
+import { CURRENCIES, currencyName, example, getCurrency, setCurrency } from '../lib/currency.js';
+import { calcBonus, changeSchedule, changeTerms, isHourly, pickSchedule, pickTerms, shiftPay, toNumber, price } from '../lib/payroll.js';
+import { Field, MoneyInput, Segmented } from './ui.jsx';
 
 export const MODES = [
   { id: 'ladder', label: L('Шкала (драбинка)') },
@@ -43,7 +44,7 @@ export function draftTerms(settings) {
   const p = pickTerms(settings);
   return {
     ...p,
-    baseRate: show(p.baseRate), singlePercent: show(p.singlePercent), tierThreshold: show(p.tierThreshold),
+    baseRate: show(p.baseRate), shiftHours: show(p.shiftHours), singlePercent: show(p.singlePercent), tierThreshold: show(p.tierThreshold),
     tierLowPercent: show(p.tierLowPercent), tierHighPercent: show(p.tierHighPercent), bonusSplit: String(p.bonusSplit),
     bonusTiers: (p.bonusTiers || []).map((x) => ({ min: show(x.min), percent: show(x.percent) })),
   };
@@ -55,7 +56,9 @@ export function cleanTerms(t) {
     .map((x) => ({ min: toNumber(x.min), percent: percent(x.percent) }))
     .sort((a, b) => a.min - b.min);
   return {
+    payType: t.payType,
     baseRate: toNumber(t.baseRate),
+    shiftHours: Math.min(24, toNumber(t.shiftHours)) || 8,
     bonusMode: t.bonusMode,
     singlePercent: percent(t.singlePercent),
     tierThreshold: toNumber(t.tierThreshold),
@@ -64,6 +67,32 @@ export function cleanTerms(t) {
     bonusSplit: Number(t.bonusSplit) || 1,
     bonusTiers: tiers.length ? tiers : [{ min: 0, percent: 0 }],
   };
+}
+
+// За зміну чи за годину, і сама ставка.
+export function RateFields({ t, set, label, children, ...input }) {
+  const hourly = isHourly(t);
+  return (
+    <>
+      <Segmented label={tr('Як вам платять')} value={t.payType} onChange={(payType) => set({ payType })} options={[{ id: 'shift', label: tr('За зміну') }, { id: 'hour', label: tr('За годину') }]} />
+      <div className={`grid gap-3 ${hourly || children ? 'grid-cols-2' : ''}`}>
+        <Field label={hourly ? tr('Ставка за годину, ₴') : label}><MoneyInput name="rate" value={t.baseRate} onChange={(v) => set({ baseRate: v })} required {...input} /></Field>
+        {hourly && <Field label={tr('Годин у зміні')}><MoneyInput name="hours" value={t.shiftHours} onChange={(v) => set({ shiftHours: v })} required /></Field>}
+        {children}
+      </div>
+      {hourly && <p className="text-xs text-dim">{tr('За зміну виходить {0}. Якщо працювали довше чи менше, впишіть години в самій зміні.', price(shiftPay(cleanTerms(t))))}</p>}
+    </>
+  );
+}
+
+export function CurrencyField({ value, onChange, hint }) {
+  return (
+    <Field label={tr('Валюта')} hint={hint}>
+      <select className="field" name="currency" value={value} onChange={(e) => onChange(e.target.value)}>
+        {CURRENCIES.map((c) => <option key={c.id} value={c.id}>{currencyName(c.id)}</option>)}
+      </select>
+    </Field>
+  );
 }
 
 export function TermsFields({ t, set, title, modes = MODES }) {
@@ -112,9 +141,10 @@ export function TermsFields({ t, set, title, modes = MODES }) {
             </select>
           </Field>
           <div className="space-y-1 rounded-2xl border border-line bg-sunken p-4 text-sm">
-            {[25000, 35000, 45000].map((r) => {
+            {[25000, 35000, 45000].map((x) => {
+              const r = example(x);
               const b = calcBonus(r, clean).bonus;
-              return <div key={r} className="flex justify-between gap-3"><span className="text-dim">{tr('Каса {0}', uah(r))}</span><span>{tr('{0} за зміну', uah(clean.baseRate + b))}</span></div>;
+              return <div key={r} className="flex justify-between gap-3"><span className="text-dim">{tr('Каса {0}', price(r))}</span><span>{tr('{0} за зміну', price(shiftPay(clean) + b))}</span></div>;
             })}
           </div>
         </>
@@ -128,12 +158,15 @@ export function PayTermsForm({ settings, today, onSave, startDate }) {
   const [start, setStart] = useState(startDate || '');
   const [t, setT] = useState(() => draftTerms(settings));
   const [from, setFrom] = useState({ kind: 'today', date: today });
+  const [currency, pickCurrency] = useState(() => getCurrency().id);
+  if (startDate !== undefined) setCurrency(currency); // суми у формі одразу у вибраній валюті
   const set = (patch) => setT((prev) => ({ ...prev, ...patch }));
 
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...changeTerms(settings, cleanTerms(t), resolveFrom(from, today)), ...(startDate === undefined ? {} : { workStartDate: start }) }); }}>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...changeTerms(settings, cleanTerms(t), resolveFrom(from, today)), ...(startDate === undefined ? {} : { workStartDate: start, currency }) }); }}>
+      <RateFields t={t} set={set} label={tr('Базова ставка за зміну, ₴')} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={tr('Базова ставка за зміну, ₴')}><MoneyInput value={t.baseRate} onChange={(v) => set({ baseRate: v })} required /></Field>
+        {startDate !== undefined && <CurrencyField value={currency} onChange={pickCurrency} hint={tr('Суми не перераховуються, міняється лише знак.')} />}
         {startDate !== undefined && <Field label={tr('Дата початку роботи')}><input type="date" className="field" value={start} onChange={(e) => setStart(e.target.value)} /></Field>}
       </div>
       <TermsFields t={t} set={set} title={tr('Режим бонусу від каси')} />

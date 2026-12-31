@@ -4,8 +4,9 @@ import { Ban, Download, LogOut, Mail, Phone, RefreshCw, Search, Shield, Trending
 import { paths, registrySince } from '../firebase.js';
 import { makeActions, useUserData } from '../useUserData.js';
 import { dayLabel, monthLabel, monthOf, monthRange, shiftsWord, toKey } from '../lib/dates.js';
+import { currencyOf, setCurrency } from '../lib/currency.js';
 import { getLang, L, t } from '../lib/i18n.js';
-import { DEFAULT_TERMS, settle, summarizeMonth, termsAt, toCsv, uah } from '../lib/payroll.js';
+import { DEFAULT_TERMS, settle, summarizeMonth, termsAt, toCsv, price } from '../lib/payroll.js';
 import { termsText } from '../lib/assistant.js';
 import Calendar from '../components/Calendar.jsx';
 import DayModal from '../components/DayModal.jsx';
@@ -34,12 +35,13 @@ async function loadMonth(uid, month, today) {
   if (!settingsDoc.exists()) return { empty: true };
   const settings = { ...DEFAULT_TERMS, ...settingsDoc.data() };
   const sum = summarizeMonth(month, settings, Object.fromEntries(shiftDocs.docs.map((d) => [d.id, d.data()])), today);
-  return { sum, money: settle(sum.earned, payoutDocs.docs.map((d) => d.data()), month) };
+  return { sum, currency: currencyOf(settings.currency).id, money: settle(sum.earned, payoutDocs.docs.map((d) => d.data()), month) };
 }
 
 function Person({ person, joined, self, month: initialMonth, today, onToggleBlock, onClose }) {
   const toast = useToast();
   const data = useUserData(person.uid);
+  setCurrency(data.settings.currency);
   const [month, setMonth] = useState(initialMonth);
   const [day, setDay] = useState(null);
   const [editTerms, setEditTerms] = useState(false);
@@ -62,10 +64,10 @@ function Person({ person, joined, self, month: initialMonth, today, onToggleBloc
           <MonthNav month={month} onChange={setMonth} />
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Row label={shiftsWord(sum.worked.length)} value={t('каса {0}', uah(sum.revenue))} />
-              <Row label={t('Ставка')} value={uah(sum.base)} />
-              <Row label={t('Бонус від каси')} value={`+${uah(sum.bonus)}`} tone="text-good" />
-              <Row strong label={t('Зароблено')} value={uah(sum.earned)} />
+              <Row label={shiftsWord(sum.worked.length)} value={t('каса {0}', price(sum.revenue))} />
+              <Row label={t('Ставка')} value={price(sum.base)} />
+              <Row label={t('Бонус від каси')} value={`+${price(sum.bonus)}`} tone="text-good" />
+              <Row strong label={t('Зароблено')} value={price(sum.earned)} />
               {sum.missing.length > 0 && <p className="text-sm text-warn">{t('Каса не записана: {0}', shiftsWord(sum.missing.length))}</p>}
             </div>
             <Payouts month={month} monthName={monthLabel(month)} today={today} settlement={money} actions={actions} />
@@ -154,7 +156,13 @@ export default function Admin({ user, today, onExit }) {
   };
 
   const rows = (people || []).map((p) => ({ ...p, ...figures[p.uid], joined: joined?.[p.uid] || '' }));
-  const total = (pick) => rows.reduce((s, r) => s + (r.sum ? pick(r) : 0), 0);
+  // Суми в різних валютах не складаємо, а показуємо поруч.
+  const total = (pick) => {
+    const by = {};
+    for (const r of rows) if (r.sum) by[r.currency] = (by[r.currency] || 0) + pick(r);
+    const parts = Object.entries(by).filter(([, n]) => n).map(([c, n]) => price(n, c));
+    return parts.join(' + ') || price(0, 'UAH');
+  };
   const loaded = rows.filter((r) => r.sum || r.empty || r.failed).length;
   const failed = rows.filter((r) => r.failed).length;
   const q = search.trim().toLowerCase();
@@ -171,8 +179,8 @@ export default function Admin({ user, today, onExit }) {
     });
 
   const exportCsv = () => downloadCsv(`baristaflow-${month}.csv`, toCsv([
-    [L("Ім'я"), L("Кав'ярня"), L('Номер телефону'), L('Email'), L('Зареєстровано'), L('Змін'), L('Без каси'), L('Каса'), L('Ставка'), L('Бонус від каси'), L('Премії'), L('Штрафи й нестачі'), L('До виплати'), L('Виплачено'), L('Залишок'), L('Чайові'), L('Статус')].map((h) => t(h)),
-    ...shown.filter((r) => r.sum).map((r) => [r.userName, r.coffeeShopName, r.phone, r.email, r.joined && toKey(new Date(r.joined)), r.sum.worked.length, r.sum.missing.length, r.sum.revenue, r.sum.base, r.sum.bonus, r.money.bonus, r.money.fines, r.money.due, r.money.paid, r.money.left, r.sum.tips, r.blocked ? t('Заблоковано') : t('Активний')]),
+    [L("Ім'я"), L("Кав'ярня"), L('Номер телефону'), L('Email'), L('Зареєстровано'), L('Змін'), L('Без каси'), L('Каса'), L('Ставка'), L('Бонус від каси'), L('Премії'), L('Штрафи й нестачі'), L('До виплати'), L('Виплачено'), L('Залишок'), L('Чайові'), L('Статус'), L('Валюта')].map((h) => t(h)),
+    ...shown.filter((r) => r.sum).map((r) => [r.userName, r.coffeeShopName, r.phone, r.email, r.joined && toKey(new Date(r.joined)), r.sum.worked.length, r.sum.missing.length, r.sum.revenue, r.sum.base, r.sum.bonus, r.money.bonus, r.money.fines, r.money.due, r.money.paid, r.money.left, r.sum.tips, r.blocked ? t('Заблоковано') : t('Активний'), r.currency]),
   ]));
 
   if (error) return <section className="card p-6"><h1 className="mb-2 font-bold">{t('Адмін-панель недоступна')}</h1><p className="text-sm text-dim">{error}</p><button type="button" className="btn btn-quiet mt-4" onClick={onExit}>{t('Назад')}</button></section>;
@@ -200,8 +208,8 @@ export default function Admin({ user, today, onExit }) {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={Users} tone="text-accent-ink" label={t('Акаунтів')} value={counts.all}>{t('Активних: {0}', counts.active)}</StatCard>
-        <StatCard icon={TrendingUp} tone="text-good" label={t('Сумарна каса')} value={uah(total((r) => r.sum.revenue))} />
-        <StatCard icon={Wallet} tone="text-warn" label={t('Залишилось виплатити')} value={uah(total((r) => Math.max(0, r.money.left)))}>{t('Нараховано {0}, виплачено {1}', uah(total((r) => r.money.due)), uah(total((r) => r.money.paid)))}</StatCard>
+        <StatCard icon={TrendingUp} tone="text-good" label={t('Сумарна каса')} value={total((r) => r.sum.revenue)} />
+        <StatCard icon={Wallet} tone="text-warn" label={t('Залишилось виплатити')} value={total((r) => Math.max(0, r.money.left))}>{t('Нараховано {0}, виплачено {1}', total((r) => r.money.due), total((r) => r.money.paid))}</StatCard>
         <StatCard icon={Ban} tone="text-bad" label={t('Заблоковано')} value={counts.blocked} />
       </div>
       {failed > 0 && <p role="alert" className="text-sm text-bad">{t('Не завантажилось записів: {0} з {1}. Суми вище неповні, оновіть їх.', failed, rows.length)}</p>}
@@ -240,11 +248,11 @@ export default function Admin({ user, today, onExit }) {
                   </td>
                   {r.sum ? (
                     <>
-                      <td className={`px-3 py-3 font-bold ${r.money.left > 0 ? 'text-accent-ink' : 'text-good'}`}>{r.money.left > 0 ? uah(r.money.left) : r.money.left < 0 ? t('переплата {0}', uah(-r.money.left)) : r.money.due ? t('Виплачено') : uah(0)}</td>
-                      <td className="px-3 py-3">{uah(r.money.due)}</td>
+                      <td className={`px-3 py-3 font-bold ${r.money.left > 0 ? 'text-accent-ink' : 'text-good'}`}>{r.money.left > 0 ? price(r.money.left, r.currency) : r.money.left < 0 ? t('переплата {0}', price(-r.money.left, r.currency)) : r.money.due ? t('Виплачено') : price(0, r.currency)}</td>
+                      <td className="px-3 py-3">{price(r.money.due, r.currency)}</td>
                       <td className="px-3 py-3">{r.sum.worked.length}</td>
-                      <td className="px-3 py-3">{uah(r.sum.revenue)}</td>
-                      <td className="px-3 py-3 text-tips">{uah(r.sum.tips)}</td>
+                      <td className="px-3 py-3">{price(r.sum.revenue, r.currency)}</td>
+                      <td className="px-3 py-3 text-tips">{price(r.sum.tips, r.currency)}</td>
                     </>
                   ) : <td colSpan={5} className="px-3 py-3 text-dim">{r.failed ? t('Не завантажилось') : r.empty ? t('Профіль порожній') : t('Рахую…')}</td>}
                   <td className="px-3 py-3 text-dim">{r.joined ? toKey(new Date(r.joined)).split('-').reverse().join('.') : '–'}</td>

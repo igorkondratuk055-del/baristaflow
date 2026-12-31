@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { dayLabel } from '../lib/dates.js';
 import { t } from '../lib/i18n.js';
-import { PAYOUT_KINDS, toNumber, uah } from '../lib/payroll.js';
+import { PAYOUT_KINDS, toNumber, price } from '../lib/payroll.js';
 import { Field, MoneyInput, Row, Sheet, useToast } from './ui.jsx';
 
 function PayoutForm({ month, today, suggested, onSave, onClose }) {
@@ -40,13 +40,13 @@ export default function Payouts({ month, monthName, today, settlement: s, action
       <div className="space-y-1.5">
         {(s.bonus > 0 || s.fines > 0) && (
           <>
-            {s.bonus > 0 && <Row label={t('Премії')} value={`+${uah(s.bonus)}`} />}
-            {s.fines > 0 && <Row label={t('Штрафи й нестачі')} value={`−${uah(s.fines)}`} tone="text-bad" />}
+            {s.bonus > 0 && <Row label={t('Премії')} value={`+${price(s.bonus)}`} />}
+            {s.fines > 0 && <Row label={t('Штрафи й нестачі')} value={`−${price(s.fines)}`} tone="text-bad" />}
           </>
         )}
-        <Row label={t('До виплати за місяць')} value={uah(s.due)} />
-        <Row label={t('Уже виплачено')} value={uah(s.paid)} />
-        <Row strong label={s.left >= 0 ? t('Залишилось отримати') : t('Переплата')} value={uah(Math.abs(s.left))} tone={s.left > 0 ? 'text-accent-ink' : 'text-good'} />
+        <Row label={t('До виплати за місяць')} value={price(s.due)} />
+        <Row label={t('Уже виплачено')} value={price(s.paid)} />
+        <Row strong label={s.left >= 0 ? t('Залишилось отримати') : t('Переплата')} value={price(Math.abs(s.left))} tone={s.left > 0 ? 'text-accent-ink' : 'text-good'} />
       </div>
       {s.list.length > 0 && (
         <ul className="mt-4 divide-y divide-line border-t border-line">
@@ -56,9 +56,9 @@ export default function Payouts({ month, monthName, today, settlement: s, action
                 <span className="font-medium">{t(PAYOUT_KINDS[p.kind])}</span> <span className="text-dim">{dayLabel(p.date)}{p.by === 'admin' ? t(', від адміна') : ''}</span>
                 {p.note && <span className="block truncate text-xs text-dim">{p.note}</span>}
               </span>
-              <span className="font-semibold">{p.kind === 'fine' ? '−' : ''}{uah(p.amount)}</span>
+              <span className="font-semibold">{p.kind === 'fine' ? '−' : ''}{price(p.amount)}</span>
               {actions.canRemove(p)
-                ? <button type="button" className="icon-btn -mr-2" aria-label={t('Видалити: {0}', `${t(PAYOUT_KINDS[p.kind])} ${uah(p.amount)}`)} onClick={() => { actions.removePayout(p.id); toast(t('Запис видалено')); }}><Trash2 className="size-4" /></button>
+                ? <button type="button" className="icon-btn -mr-2" aria-label={t('Видалити: {0}', `${t(PAYOUT_KINDS[p.kind])} ${price(p.amount)}`)} onClick={() => { actions.removePayout(p.id); toast(t('Запис видалено')); }}><Trash2 className="size-4" /></button>
                 : <span className="w-9" />}
             </li>
           ))}

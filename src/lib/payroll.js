@@ -1,4 +1,5 @@
 import { addDays, diffDays, monthOf, monthRange } from './dates.js';
+import { currencyOf, getCurrency } from './currency.js';
 import { getLang, getLocale, L, t } from './i18n.js';
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -9,19 +10,25 @@ export function toNumber(value) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function uah(amount) {
+// Сума у валюті вибраної кав'ярні або в названій.
+export function price(amount, currency) {
+  const { sign, before } = currency ? currencyOf(currency) : getCurrency();
   const n = round2(amount || 0);
   const whole = Number.isInteger(n);
-  return `${new Intl.NumberFormat(getLocale(), {
+  const text = new Intl.NumberFormat(getLocale(), {
     useGrouping: 'always',
     minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: 2,
-  }).format(n)} ₴`;
+  }).format(Math.abs(n));
+  return `${n < 0 ? '-' : ''}${before ? `${sign}${text}` : `${text} ${sign}`}`;
 }
 
-export const pct = (n) => `${getLang() === 'en' ? n : String(n).replace('.', ',')}%`;
+export const num = (n) => (getLang() === 'en' ? String(n) : String(n).replace('.', ','));
+export const pct = (n) => `${num(n)}%`;
 
 export const DEFAULT_TERMS = {
+  payType: 'shift', // або 'hour': тоді baseRate це ставка за годину
+  shiftHours: 8,
   baseRate: 1330,
   bonusMode: 'ladder',
   bonusTiers: [
@@ -47,6 +54,22 @@ export function pickSchedule(source) {
     anchorDate: typeof source?.anchorDate === 'string' ? source.anchorDate : '',
     on: Number(source?.on ?? source?.scheduleOn) || 2,
     off: Number(source?.off ?? source?.scheduleOff) || 2,
+  };
+}
+
+// --- Кілька кав'ярень ---
+// Перша живе в профілі, інші в окремих документах. Поля людини завжди лише в профілі.
+export const PERSONAL = ['userName', 'phone', 'age', 'email', 'theme', 'seasonOverride', 'lang', 'aiAdult'];
+export const pickPersonal = (s) => Object.fromEntries(PERSONAL.filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]]));
+export const MAIN_JOB = '1';
+export const EXTRA_JOBS = ['2', '3', '4', '5', '6'];
+
+// Налаштування нової кав'ярні з бланка про роботу.
+export function jobSettings({ shop, terms, currency, on, off, start }, today) {
+  return {
+    ...terms, coffeeShopName: shop, currency,
+    anchorDate: start, scheduleOn: on, scheduleOff: off,
+    workStartDate: start > today ? start : `${monthOf(today)}-01`,
   };
 }
 
@@ -94,6 +117,29 @@ export function changeJob(settings, { shop, terms, on, off, start, last }) {
     ...changeSchedule(gap ? { ...settings, ...gap } : settings, { anchorDate: start, on, off }, start),
   };
 }
+
+// Ставка за одну зміну: сама ставка або години, помножені на ставку за годину.
+export const isHourly = (terms) => terms.payType === 'hour';
+export const shiftHours = (terms, hours) => (isHourly(terms) ? Number(hours) || Number(terms.shiftHours) || 0 : 0);
+export const shiftPay = (terms, hours) => (isHourly(terms) ? round2((Number(terms.baseRate) || 0) * shiftHours(terms, hours)) : Number(terms.baseRate) || 0);
+
+// Більше тут не працює: з завтрашнього дня змін немає, усе записане лишається.
+export const closeJob = (settings, today) => ({
+  ...changeSchedule(settings, { ...pickSchedule(settings), anchorDate: '' }, addDays(today, 1)),
+  archived: true,
+});
+
+// Минулі зміни без запису, найновіші перші. Сьогоднішня з'являється після закриття.
+export function unrecorded(settings, shifts, today, time) {
+  if (settings.archived) return [];
+  return Array.from({ length: 14 }, (_, i) => addDays(today, -i))
+    .filter((key) => key !== today || time >= (settings.closeTime || CLOSE_TIME))
+    .filter((key) => {
+      const d = dayInfo(key, settings, shifts);
+      return d.isWorking && !d.recorded && !d.beforeStart && termsAt(settings, key).bonusMode !== 'none';
+    });
+}
+export const CLOSE_TIME = '21:00';
 
 function ladderOf(terms) {
   if (terms.bonusMode === 'tiered') {
@@ -167,7 +213,7 @@ export function dayInfo(key, settings, shifts) {
   const isWorking = type !== 'off';
   const terms = termsAt(settings, key);
   const hasCustomRate = shift?.customRate !== undefined && shift?.customRate !== null && shift?.customRate !== '';
-  const rate = isWorking ? Number(hasCustomRate ? shift.customRate : terms.baseRate) || 0 : 0;
+  const rate = isWorking ? Number(hasCustomRate ? shift.customRate : shiftPay(terms, shift?.hours)) || 0 : 0;
   const revenue = isWorking ? Number(shift?.revenue) || 0 : 0;
   const { percent, bonus } = calcBonus(revenue, terms);
   return {
@@ -178,6 +224,7 @@ export function dayInfo(key, settings, shifts) {
     revenue,
     tips: isWorking ? Number(shift?.tips) || 0 : 0,
     rate,
+    hours: isWorking ? shiftHours(terms, shift?.hours) : 0,
     percent,
     bonus,
     total: round2(rate + bonus), // чайові до зарплати не входять
@@ -187,7 +234,7 @@ export function dayInfo(key, settings, shifts) {
 }
 
 export function summarize(from, to, settings, shifts, today) {
-  const sum = { earned: 0, base: 0, bonus: 0, revenue: 0, tips: 0, worked: [], planned: [], missing: [] };
+  const sum = { earned: 0, base: 0, bonus: 0, revenue: 0, tips: 0, hours: 0, worked: [], planned: [], missing: [] };
   for (let key = from; key <= to; key = addDays(key, 1)) {
     const d = dayInfo(key, settings, shifts);
     if (!d.isWorking || d.beforeStart) continue;
@@ -200,9 +247,10 @@ export function summarize(from, to, settings, shifts, today) {
     sum.bonus += d.bonus;
     sum.revenue += d.revenue;
     sum.tips += d.tips;
+    sum.hours += d.hours;
     if (d.revenue === 0) sum.missing.push(d);
   }
-  for (const k of ['base', 'bonus', 'revenue', 'tips']) sum[k] = round2(sum[k]);
+  for (const k of ['base', 'bonus', 'revenue', 'tips', 'hours']) sum[k] = round2(sum[k]);
   sum.earned = round2(sum.base + sum.bonus);
   return sum;
 }
@@ -233,9 +281,10 @@ export function goalPlan(goal, sum, terms) {
   if (gap <= 0) return { status: 'byRate', left, shifts: n };
   if (n === 0) return { status: 'noShifts', left, shifts: 0 };
   const revenue = revenueForBonus(gap / n, terms);
+  const step = getCurrency().ex < 1 ? 10 : 100;
   return revenue === null
     ? { status: 'impossible', left, shifts: n, gap }
-    : { status: 'revenue', left, shifts: n, revenue: Math.ceil(revenue / 100) * 100, unreal: avgRevenue(sum) > 0 && revenue > avgRevenue(sum) * 1.5 };
+    : { status: 'revenue', left, shifts: n, revenue: Math.ceil(revenue / step) * step, unreal: avgRevenue(sum) > 0 && revenue > avgRevenue(sum) * 1.5 };
 }
 
 // Розрахунок із роботодавцем: нараховано + премії − штрафи − виплачено.
@@ -255,16 +304,17 @@ export function payslip(month, label, settings, sum, s) {
   const lines = [
     t('Розрахунок: {0}, {1}', settings.userName || t('бариста'), label),
     t('Змін: {0}', sum.worked.length),
-    t('Ставка: {0}', uah(sum.base)),
-    t('Каса: {0}', uah(sum.revenue)),
-    t('Відсоток від каси: {0}', uah(sum.bonus)),
+    ...(sum.hours ? [t('Годин: {0}', num(sum.hours))] : []),
+    t('Ставка: {0}', price(sum.base)),
+    t('Каса: {0}', price(sum.revenue)),
+    t('Відсоток від каси: {0}', price(sum.bonus)),
   ];
-  if (s.bonus) lines.push(t('Премії: {0}', uah(s.bonus)));
-  if (s.fines) lines.push(t('Штрафи й нестачі: −{0}', uah(s.fines)));
-  lines.push(t('До виплати всього: {0}', uah(s.due)));
-  if (s.paid) lines.push(t('Уже виплачено: {0}', uah(s.paid)), t('Залишилось: {0}', uah(s.left)));
+  if (s.bonus) lines.push(t('Премії: {0}', price(s.bonus)));
+  if (s.fines) lines.push(t('Штрафи й нестачі: −{0}', price(s.fines)));
+  lines.push(t('До виплати всього: {0}', price(s.due)));
+  if (s.paid) lines.push(t('Уже виплачено: {0}', price(s.paid)), t('Залишилось: {0}', price(s.left)));
   lines.push('', ...sum.worked.map((d) =>
-    `${d.key.slice(8)}.${monthOf(d.key).slice(5)}: ${t('каса {0}', uah(d.revenue))}, ${uah(d.rate)} + ${uah(d.bonus)} = ${uah(d.total)}`));
+    `${d.key.slice(8)}.${monthOf(d.key).slice(5)}: ${t('каса {0}', price(d.revenue))}, ${price(d.rate)} + ${price(d.bonus)} = ${price(d.total)}`));
   return lines.join('\n');
 }
 

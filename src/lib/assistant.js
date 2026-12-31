@@ -1,6 +1,7 @@
 import { addDays, dayLabel, monthLabel, monthOf, shiftMonth, shiftsWord, weekdayFull } from './dates.js';
+import { example } from './currency.js';
 import { getLang, L, t } from './i18n.js';
-import { avgRevenue, calcBonus, dayInfo, forecast, goalPlan, nextTier, pct, settle, summarizeMonth, termsAt, toNumber, uah } from './payroll.js';
+import { avgRevenue, calcBonus, dayInfo, forecast, goalPlan, isHourly, nextTier, num, pct, settle, shiftPay, summarizeMonth, termsAt, toNumber, price } from './payroll.js';
 
 export const SUGGESTIONS = [
   L('Як зробити матча лате?'),
@@ -29,13 +30,13 @@ export function buildContext({ settings, shifts, payouts, today }) {
 
 export function termsText(x) {
   const share = x.bonusSplit > 1 ? ` ${t('Бонус ділиться на барист: {0}.', x.bonusSplit)}` : '';
-  const head = `${t('Ставка {0} за зміну.', uah(x.baseRate))} `;
+  const head = `${isHourly(x) ? t('Ставка {0} за годину, у зміні {1} год.', price(x.baseRate), num(x.shiftHours)) : t('Ставка {0} за зміну.', price(x.baseRate))} `;
   switch (x.bonusMode) {
     case 'none': return `${head}${t('Відсотка від каси немає.')}`;
     case 'single': return `${head}${t('Відсоток від каси: {0}.', pct(x.singlePercent))}${share}`;
-    case 'overThreshold': return `${head}${t('{0} із суми понад {1}.', pct(x.tierHighPercent), uah(x.tierThreshold))}${share}`;
-    case 'tiered': return `${head}${t('{0} до {1}, далі {2} з усієї каси.', pct(x.tierLowPercent), uah(x.tierThreshold), pct(x.tierHighPercent))}${share}`;
-    default: return `${head}${t('Шкала: {0}.', x.bonusTiers.map((y) => t('від {0} {1}', uah(y.min), pct(y.percent))).join(', '))}${share}`;
+    case 'overThreshold': return `${head}${t('{0} із суми понад {1}.', pct(x.tierHighPercent), price(x.tierThreshold))}${share}`;
+    case 'tiered': return `${head}${t('{0} до {1}, далі {2} з усієї каси.', pct(x.tierLowPercent), price(x.tierThreshold), pct(x.tierHighPercent))}${share}`;
+    default: return `${head}${t('Шкала: {0}.', x.bonusTiers.map((y) => t('від {0} {1}', price(y.min), pct(y.percent))).join(', '))}${share}`;
   }
 }
 
@@ -92,21 +93,21 @@ function moneyIn(text) {
 
 function goalText(goal, c) {
   const plan = goalPlan(goal, c.sum, c.terms);
-  if (plan.status === 'done') return t('Ціль {0} уже виконана: зароблено {1}.', uah(goal), uah(c.sum.earned));
-  const parts = [t('До {0} бракує {1}.', uah(goal), uah(plan.left))];
+  if (plan.status === 'done') return t('Ціль {0} уже виконана: зароблено {1}.', price(goal), price(c.sum.earned));
+  const parts = [t('До {0} бракує {1}.', price(goal), price(plan.left))];
   if (plan.status === 'noShifts') parts.push(t('Запланованих змін цього місяця більше немає, тож допоможе лише заміна.'));
   else if (plan.status === 'byRate') parts.push(t('Вистачить ставки за зміни, що лишилися: {0}.', shiftsWord(plan.shifts)));
-  else if (plan.status === 'impossible') parts.push(t('Лишилося: {0}, але за вашими умовами каса цього не закриє. Ще {1} можна добрати замінами.', shiftsWord(plan.shifts), uah(plan.gap)));
+  else if (plan.status === 'impossible') parts.push(t('Лишилося: {0}, але за вашими умовами каса цього не закриє. Ще {1} можна добрати замінами.', shiftsWord(plan.shifts), price(plan.gap)));
   else {
     const avg = avgRevenue(c.sum);
-    parts.push(t('Потрібна каса близько {0} за зміну. Лишилося: {1}.', uah(plan.revenue), shiftsWord(plan.shifts)));
-    if (avg) parts.push(t('Зараз ваша середня каса {0}.', uah(avg)));
-    if (plan.unreal) parts.push(t('Самою касою це навряд чи закрити. Одна заміна додасть близько {0}.', uah(c.terms.baseRate + calcBonus(avg, c.terms).bonus)));
+    parts.push(t('Потрібна каса близько {0} за зміну. Лишилося: {1}.', price(plan.revenue), shiftsWord(plan.shifts)));
+    if (avg) parts.push(t('Зараз ваша середня каса {0}.', price(avg)));
+    if (plan.unreal) parts.push(t('Самою касою це навряд чи закрити. Одна заміна додасть близько {0}.', price(shiftPay(c.terms) + calcBonus(avg, c.terms).bonus)));
   }
   return parts.join(' ');
 }
 
-const owed = (label, m) => `${label}: ${t('до виплати {0}, уже виплачено {1}, {2}.', uah(m.due), uah(m.paid), m.left >= 0 ? t('залишилось {0}', uah(m.left)) : t('переплата {0}', uah(-m.left)))}`;
+const owed = (label, m) => `${label}: ${t('до виплати {0}, уже виплачено {1}, {2}.', price(m.due), price(m.paid), m.left >= 0 ? t('залишилось {0}', price(m.left)) : t('переплата {0}', price(-m.left)))}`;
 
 // Правила нижче знають українську й англійську. Для решти мов додаємо до запитання українське слово-відповідник.
 const WORDS = {
@@ -125,8 +126,9 @@ const plain = (text) => {
 function moneyAnswer(text, c) {
   const q = plain(text);
   const amount = moneyIn(q);
+  const least = example(1000); // менші числа в запитанні це не каса й не ціль
   if (/вийти на|щоб (отримати|заробити|мати|було)|ціль|бракує|потрібна каса|to (reach|earn|get to)|goal/.test(q)) {
-    const goal = amount >= 1000 ? amount : c.goal;
+    const goal = amount >= least ? amount : c.goal;
     return goal ? goalText(goal, c) : t('Напишіть суму, наприклад: «Яка каса потрібна, щоб вийти на 30 000?». Постійну ціль можна зберегти в налаштуваннях.');
   }
   if (/винн|виплат|аванс|залиш|борг|owe|payout|advance/.test(q)) {
@@ -136,10 +138,10 @@ function moneyAnswer(text, c) {
       t('Аванси, зарплату, премії та штрафи записуйте у вкладці «Статистика».'),
     ].filter(Boolean).join('\n');
   }
-  if (/кас[аиіуо]|revenue|sales/.test(q) && amount >= 1000) {
+  if (/кас[аиіуо]|revenue|sales/.test(q) && amount >= least) {
     const { percent, bonus } = calcBonus(amount, c.terms);
     const next = nextTier(amount, c.terms);
-    return `${t('З каси {0}: ставка {1} + {2} ({3}) = {4} за зміну.', uah(amount), uah(c.terms.baseRate), uah(bonus), pct(percent), uah(c.terms.baseRate + bonus))}${next ? ` ${t('До {0} бракує {1} каси.', pct(next.percent), uah(next.left))}` : ''}`;
+    return `${t('З каси {0}: ставка {1} + {2} ({3}) = {4} за зміну.', price(amount), price(shiftPay(c.terms)), price(bonus), pct(percent), price(shiftPay(c.terms) + bonus))}${next ? ` ${t('До {0} бракує {1} каси.', pct(next.percent), price(next.left))}` : ''}`;
   }
   if (/вихідн|відпочи|days? off/.test(q)) {
     const days = c.upcoming.filter((d) => !d.isWorking).slice(0, 4);
@@ -149,15 +151,15 @@ function moneyAnswer(text, c) {
     const days = c.upcoming.filter((d) => d.isWorking).slice(0, 5);
     return days.length ? t('Найближчі зміни: {0}.', days.map((d) => dayLabel(d.key)).join(', ')) : t('У найближчі три тижні змін немає. Перевірте графік.');
   }
-  if (/прогноз|буде (за|в|у)|вийде за|forecast/.test(q)) return t('Прогноз на {0}: близько {1}. Уже зароблено {2}, попереду {3}.', monthLabel(c.month), uah(Math.round(c.forecast)), uah(c.sum.earned), shiftsWord(c.sum.planned.length));
-  if (/минул|last month/.test(q)) return t('{0}: {1} за {2}, чайові {3}.', monthLabel(c.prevMonth), uah(c.prev.earned), shiftsWord(c.prev.worked.length), uah(c.prev.tips));
-  if (/чайов|\btips\b/.test(q)) return t('Чайові цього місяця: {0}. У зарплату вони не входять.', uah(c.sum.tips));
-  if (/умов|ставк|відсот|як рах|чому.*(зарплат|стільки|менше)|my rate/.test(q)) return `${termsText(c.terms)}\n${t('Цього місяця: {0} ставки + {1} від каси = {2}.', uah(c.sum.base), uah(c.sum.bonus), uah(c.sum.earned))}`;
+  if (/прогноз|буде (за|в|у)|вийде за|forecast/.test(q)) return t('Прогноз на {0}: близько {1}. Уже зароблено {2}, попереду {3}.', monthLabel(c.month), price(Math.round(c.forecast)), price(c.sum.earned), shiftsWord(c.sum.planned.length));
+  if (/минул|last month/.test(q)) return t('{0}: {1} за {2}, чайові {3}.', monthLabel(c.prevMonth), price(c.prev.earned), shiftsWord(c.prev.worked.length), price(c.prev.tips));
+  if (/чайов|\btips\b/.test(q)) return t('Чайові цього місяця: {0}. У зарплату вони не входять.', price(c.sum.tips));
+  if (/умов|ставк|відсот|як рах|чому.*(зарплат|стільки|менше)|my rate/.test(q)) return `${termsText(c.terms)}\n${t('Цього місяця: {0} ставки + {1} від каси = {2}.', price(c.sum.base), price(c.sum.bonus), price(c.sum.earned))}`;
   if (/зароб|зарплат|(^|\s)зп|скільки.*(маю|отрим|вийшло|грош)|earn|salary|made this month/.test(q)) {
     return [
-      t('{0}: {1} за {2}.', monthLabel(c.month), uah(c.sum.earned), shiftsWord(c.sum.worked.length)),
-      t('Ставка {0}, від каси {1}. Чайові окремо: {2}.', uah(c.sum.base), uah(c.sum.bonus), uah(c.sum.tips)),
-      t('Прогноз на місяць: {0}.', uah(Math.round(c.forecast))),
+      t('{0}: {1} за {2}.', monthLabel(c.month), price(c.sum.earned), shiftsWord(c.sum.worked.length)),
+      t('Ставка {0}, від каси {1}. Чайові окремо: {2}.', price(c.sum.base), price(c.sum.bonus), price(c.sum.tips)),
+      t('Прогноз на місяць: {0}.', price(Math.round(c.forecast))),
       c.sum.missing.length ? t('Каса не записана: {0}. Бонус може бути більшим.', shiftsWord(c.sum.missing.length)) : '',
     ].filter(Boolean).join('\n');
   }

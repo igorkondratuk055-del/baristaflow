@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { dayLabel, weekdayFull } from '../lib/dates.js';
 import { L, t } from '../lib/i18n.js';
-import { calcBonus, dayInfo, nextTier, pct, round2, termsAt, toNumber, uah } from '../lib/payroll.js';
+import { calcBonus, dayInfo, isHourly, nextTier, pct, round2, shiftHours, shiftPay, termsAt, toNumber, price } from '../lib/payroll.js';
 import { Field, MoneyInput, Row, Segmented, Sheet } from './ui.jsx';
 
 const TYPES = [
@@ -24,9 +24,12 @@ export default function DayModal({ day, settings, shifts, prefill, onSave, onRes
     saved?.customRate === undefined || saved?.customRate === null ? '' : String(saved.customRate).replace('.', ',')
   );
 
+  const hourly = isHourly(terms);
+  const [hours, setHours] = useState(str(saved?.hours));
+
   const working = type !== 'off';
   const rev = toNumber(revenue);
-  const rate = customRate.trim() === '' ? Number(terms.baseRate) || 0 : toNumber(customRate);
+  const rate = customRate.trim() === '' ? shiftPay(terms, toNumber(hours)) : toNumber(customRate);
   const { percent, bonus } = calcBonus(rev, terms);
   const next = rev > 0 ? nextTier(rev, terms) : null;
 
@@ -38,6 +41,7 @@ export default function DayModal({ day, settings, shifts, prefill, onSave, onRes
       tips: working ? toNumber(tips) : 0,
       note: note.trim().slice(0, 500),
       customRate: working && customRate.trim() !== '' ? toNumber(customRate) : '',
+      ...(hourly && working && toNumber(hours) && { hours: Math.min(24, toNumber(hours)) }),
     });
     onClose();
   };
@@ -51,9 +55,10 @@ export default function DayModal({ day, settings, shifts, prefill, onSave, onRes
             <Field label={t('Каса за день, ₴')}>
               <MoneyInput value={revenue} onChange={setRevenue} placeholder="0" className="min-h-14 text-2xl font-bold" autoFocus />
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            {hourly && <Field label={t('Відпрацьовані години')}><MoneyInput name="hours" value={hours} onChange={setHours} placeholder={str(terms.shiftHours)} /></Field>}
+            <div className="grid grid-cols-2 items-end gap-3">
               <Field label={t('Чайові (окремо), ₴')}><MoneyInput value={tips} onChange={setTips} placeholder="0" /></Field>
-              <Field label={t('Ставка, ₴')}><MoneyInput value={customRate} onChange={setCustomRate} placeholder={str(terms.baseRate) || '0'} /></Field>
+              <Field label={hourly ? t('Інша оплата за зміну, ₴') : t('Ставка, ₴')}><MoneyInput value={customRate} onChange={setCustomRate} placeholder={str(shiftPay(terms, toNumber(hours))) || '0'} /></Field>
             </div>
           </>
         )}
@@ -62,10 +67,10 @@ export default function DayModal({ day, settings, shifts, prefill, onSave, onRes
         </Field>
         {working && (
           <div className="space-y-1.5 rounded-xl bg-sunken p-4">
-            <Row label={t('Ставка')} value={uah(rate)} />
-            <Row label={t('Бонус ({0})', pct(percent))} value={`+${uah(bonus)}`} tone="text-good" />
-            <div className="border-t border-line pt-2"><Row strong label={t('ЗП за зміну (без чайових)')} value={uah(round2(rate + bonus))} /></div>
-            {next && <p className="pt-1 text-xs text-dim">{t('До {0} бракує {1} каси.', pct(next.percent), uah(next.left))}</p>}
+            <Row label={hourly && customRate.trim() === '' ? t('{0} год × {1}', str(shiftHours(terms, toNumber(hours))), price(terms.baseRate)) : t('Ставка')} value={price(rate)} />
+            <Row label={t('Бонус ({0})', pct(percent))} value={`+${price(bonus)}`} tone="text-good" />
+            <div className="border-t border-line pt-2"><Row strong label={t('ЗП за зміну (без чайових)')} value={price(round2(rate + bonus))} /></div>
+            {next && <p className="pt-1 text-xs text-dim">{t('До {0} бракує {1} каси.', pct(next.percent), price(next.left))}</p>}
           </div>
         )}
         {info.beforeStart && working && (

@@ -3,7 +3,7 @@ import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordRese
 import { Coffee, Eye, EyeOff, Lock, Mail, Play, ShieldCheck } from 'lucide-react';
 import { auth } from '../firebase.js';
 import { L, LANGS, t } from '../lib/i18n.js';
-import { Field, PhoneInput, Segmented, useToast } from '../components/ui.jsx';
+import { Field, PhoneField, Segmented, useToast } from '../components/ui.jsx';
 
 const ERRORS = {
   'auth/email-already-in-use': L('Ця пошта вже зареєстрована. Спробуйте увійти.'),
@@ -96,7 +96,7 @@ export default function Auth({ start, lang, onLang, onDemo }) {
               <Field label={t("Ім'я")}><input className="field" name="userName" required maxLength={100} autoComplete="given-name" placeholder={t('Наприклад, Аня')} value={userName} onChange={(e) => setUserName(e.target.value)} /></Field>
               <Field label={t('Вік')}><input type="number" name="age" inputMode="numeric" min="14" max="99" className="field" value={age} onChange={(e) => setAge(e.target.value)} /></Field>
               </div>
-              <Field label={t('Номер телефону')} hint={t('Бачить лише адміністратор.')}><PhoneInput value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+              <PhoneField value={phone} onChange={(e) => setPhone(e.target.value)} />
             </>
           )}
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}

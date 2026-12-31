@@ -19,6 +19,7 @@ import {
   waitForPendingWrites,
 } from 'firebase/firestore';
 import { APP_ID, firebaseConfig, USE_EMULATORS } from './config.js';
+import { MAIN_JOB } from './lib/payroll.js';
 
 export const app = initializeApp(
   USE_EMULATORS ? { ...firebaseConfig, projectId: 'demo-baristaflow' } : firebaseConfig
@@ -40,6 +41,8 @@ if (USE_EMULATORS) {
 }
 
 const ROOT = ['artifacts', APP_ID];
+// Перша кав'ярня лежить прямо в людини, інші в jobs/{номер}.
+const home = (uid, job = MAIN_JOB) => [...ROOT, 'users', uid, ...(job === MAIN_JOB ? [] : ['jobs', job])];
 export const paths = {
   admin: (uid) => doc(db, ...ROOT, 'admins', uid),
   registry: (uid) => doc(db, ...ROOT, 'public', 'data', 'users', uid),
@@ -47,10 +50,12 @@ export const paths = {
   feedback: (id) => doc(db, ...ROOT, 'public', 'data', 'feedback', id),
   feedbackAll: () => collection(db, ...ROOT, 'public', 'data', 'feedback'),
   settings: (uid) => doc(db, ...ROOT, 'users', uid, 'profile', 'settings'),
-  shifts: (uid) => collection(db, ...ROOT, 'users', uid, 'shifts'),
-  shift: (uid, day) => doc(db, ...ROOT, 'users', uid, 'shifts', day),
-  payouts: (uid) => collection(db, ...ROOT, 'users', uid, 'payouts'),
-  payout: (uid, id) => doc(db, ...ROOT, 'users', uid, 'payouts', id),
+  jobs: (uid) => collection(db, ...ROOT, 'users', uid, 'jobs'),
+  job: (uid, job) => doc(db, ...ROOT, 'users', uid, 'jobs', job),
+  shifts: (uid, job) => collection(db, ...home(uid, job), 'shifts'),
+  shift: (uid, day, job) => doc(db, ...home(uid, job), 'shifts', day),
+  payouts: (uid, job) => collection(db, ...home(uid, job), 'payouts'),
+  payout: (uid, id, job) => doc(db, ...home(uid, job), 'payouts', id),
 };
 
 // Коли акаунти з'явилися в реєстрі. Дату ставить сам сервер, тож підробити її не можна,

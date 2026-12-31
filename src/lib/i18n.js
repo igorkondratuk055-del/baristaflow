@@ -19,6 +19,9 @@ export async function loadLang(next) {
   dicts[found.id] ||= await found.load();
   return found.id;
 }
-export const t = (text, ...args) => (dicts[lang][text] || text).replace(/\{(\d)\}/g, (_, i) => args[i] ?? '');
+// Знак ₴ у текстах стоїть на місці валюти вибраної кав'ярні.
+let sign = '₴';
+export const setSign = (next) => { sign = next; };
+export const t = (text, ...args) => (dicts[lang][text] || text).replaceAll('₴', sign).replace(/\{(\d)\}/g, (_, i) => args[i] ?? '');
 // Позначка для текстів у константах, які перекладе t() під час показу.
 export const L = (text) => text;

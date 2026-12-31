@@ -1,14 +1,12 @@
 import { useState } from 'react';
-import { monthOf } from '../lib/dates.js';
 import { t } from '../lib/i18n.js';
+import { jobSettings } from '../lib/payroll.js';
 import JobForm from '../components/JobForm.jsx';
 import { Brand, signup } from './Auth.jsx';
 
-export function firstSettings(person, { shop, terms, on, off, start }, email, today) {
+export function firstSettings(person, job, email, today) {
   return {
-    ...terms, ...person, coffeeShopName: shop, email,
-    anchorDate: start, scheduleOn: on, scheduleOff: off,
-    workStartDate: start > today ? start : `${monthOf(today)}-01`,
+    ...jobSettings(job, today), ...person, email,
     theme: localStorage.getItem('bf:theme') || 'season', lang: localStorage.getItem('bf:lang') || 'uk',
   };
 }

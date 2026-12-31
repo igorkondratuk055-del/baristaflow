@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Send, Sparkles } from 'lucide-react';
 import { auth } from '../firebase.js';
+import { getCurrency } from '../lib/currency.js';
 import { L, t } from '../lib/i18n.js';
 import { buildContext, localAnswer, privateAnswer, SUGGESTIONS } from '../lib/assistant.js';
 import VerifyEmail from '../components/VerifyEmail.jsx';
@@ -72,7 +73,7 @@ export default function Assistant({ data, actions, user, verified, onVerified, t
         <div><h1 className="font-bold">{t('АІ-помічник баристи')}</h1><p className="text-xs text-dim">{t('Знає рецепти, каву, ваш графік, касу та зарплату')}</p></div>
       </div>
       <div className="no-scrollbar flex shrink-0 gap-2 overflow-x-auto px-4 pt-3 pb-2">
-        {SUGGESTIONS.map((q) => <button key={q} type="button" disabled={busy} className="min-h-10 rounded-full border border-line bg-sunken px-3.5 text-xs whitespace-nowrap hover:border-accent" onClick={() => send(t(q))}>{t(q)}</button>)}
+        {SUGGESTIONS.filter((q) => !q.includes('₴') || getCurrency().ex === 1).map((q) => <button key={q} type="button" disabled={busy} className="min-h-10 rounded-full border border-line bg-sunken px-3.5 text-xs whitespace-nowrap hover:border-accent" onClick={() => send(t(q))}>{t(q)}</button>)}
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-live="polite">
         {[{ role: 'model', text: t('Привіт! Я ваш АІ-помічник ☕ Питайте про рецепти, помел, молоко, гостей, графік, касу чи зарплату.') }, ...messages].map((m, i) => (

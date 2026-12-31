@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
-import { BarChart3, Ban, Calculator, Calendar as CalendarIcon, Coffee, Heart, LogOut, MailCheck, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, WifiOff } from 'lucide-react';
+import { BarChart3, Ban, BellRing, Calculator, Calendar as CalendarIcon, ChevronRight, Coffee, Heart, LogOut, MailCheck, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, Store, WifiOff } from 'lucide-react';
 import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
-import { monthOf, toKey } from './lib/dates.js';
+import { setCurrency } from './lib/currency.js';
+import { MAIN_JOB, unrecorded } from './lib/payroll.js';
+import { dayLabel, monthOf, shiftsWord, toKey } from './lib/dates.js';
 import { demoData, demoMonth } from './lib/demo.js';
 import { L, LANGS, loadLang, setLang, t } from './lib/i18n.js';
 import { resolveLook } from './lib/themes.js';
@@ -72,7 +74,7 @@ function useOnline() {
 // У прикладі нічого не зберігається: кожна спроба запису пропонує акаунт.
 function demoActions(join) {
   const ask = () => { hushToast(); join(); };
-  return { saveSettings: ask, saveShift: ask, resetShift: ask, addPayout: ask, removePayout: ask, canRemove: () => true };
+  return { saveSettings: ask, saveJob: ask, saveShift: ask, resetShift: ask, addPayout: ask, removePayout: ask, canRemove: () => true };
 }
 
 // Без user показує приклад: усе гортається, а будь-який запис веде до створення акаунта.
@@ -81,9 +83,12 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
   const toast = useToast();
   const today = useToday();
   const online = useOnline();
-  const live = useUserData(user?.uid);
+  const time = new Date().toTimeString().slice(0, 5); // екран оновлюється щохвилини
+  const [job, setJob] = useState(() => localStorage.getItem('bf:job') || MAIN_JOB); // вибрана кав'ярня
+  const live = useUserData(user?.uid, job, true);
   const sample = useMemo(() => (demo ? demoData(today) : null), [demo, today, lang]); // lang: назви в прикладі теж перекладено
   const data = sample || live;
+  setCurrency(data.settings.currency); // суми й підписи нижче показуються у валюті цієї кав'ярні
   const [blocked, setBlocked] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [devLogin, setDevLogin] = useState(false);
@@ -98,7 +103,7 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
   const [verified, setVerified] = useState(demo || user.emailVerified);
 
   const join = useCallback(() => setSheet('join'), []);
-  const actions = useMemo(() => (user ? makeActions(user.uid, 'self', (m) => toast(m, 'error')) : demoActions(join)), [user, toast, join]);
+  const actions = useMemo(() => (user ? makeActions(user.uid, 'self', (m) => toast(m, 'error'), data.id) : demoActions(join)), [user, toast, join, data.id]);
   const { settings, status } = data;
 
   // Пошту підтверджують у листі, тож після повернення на вкладку питаємо сервер ще раз.
@@ -143,7 +148,7 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
   useEffect(() => { if (status === 'ready' && settings.lang) onLang(settings.lang); }, [status, settings.lang, onLang]);
 
   // Контакти для адміна. Суми сюди не пишемо: адмін-панель рахує їх із самих змін.
-  const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '', settings.age || '']);
+  const contact = JSON.stringify([settings.userName, settings.phone || '', data.books[0].settings.coffeeShopName || '', settings.age || '']);
   useEffect(() => {
     if (!user || status !== 'ready' || !settings.userName || blocked || deleting) return;
     const [userName, phone, coffeeShopName, age] = JSON.parse(contact);
@@ -156,6 +161,7 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
     return setUnsynced(true);
   }, []);
   const openDay = (key, prefill) => setDay({ key, prefill });
+  const pickJob = useCallback((id) => { setJob(id); localStorage.setItem('bf:job', id); }, []);
   const goTo = (id) => { setTab(id); window.scrollTo(0, 0); };
 
   if (blocked) {
@@ -176,7 +182,9 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
   const showDev = tab === 'admin' && devOpen && isAdmin;
   const active = showDev || TABS.some((t) => t.id === tab) ? tab : 'settings';
   const highlighted = showDev ? 'settings' : active;
-  const shared = { data, actions, today, month, setMonth, openDay, goTo };
+  const shared = { data, actions, today, month, setMonth, openDay, goTo, setJob: pickJob };
+  const open = data.books.filter((b) => !b.settings.archived);
+  const missed = open.flatMap((b) => unrecorded(b.settings, b.shifts, today, time).map((key) => ({ key, book: b })));
 
   const prefs = {
     look, lang,
@@ -239,6 +247,20 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
                 <button type="button" className="btn btn-quiet" onClick={() => onAuth('login')}>{t('Увійти')}</button>
               </span>
             </div>
+          )}
+          {open.length > 1 && !showDev && (
+            <div role="radiogroup" aria-label={t("Кав'ярня")} className="no-scrollbar no-print mb-3 flex gap-2 overflow-x-auto">
+              {open.map((b) => (
+                <button key={b.id} type="button" role="radio" aria-checked={b.id === data.id} onClick={() => pickJob(b.id)} className={`inline-flex min-h-11 max-w-56 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-semibold ${b.id === data.id ? 'border-accent bg-accent text-on-accent' : 'border-line bg-surface hover:border-accent'}`}><Store className="size-4 shrink-0" /><span className="truncate">{b.settings.coffeeShopName || t('Назву не вказано')}</span></button>
+              ))}
+            </div>
+          )}
+          {active === 'schedule' && missed.length > 0 && (
+            <button type="button" className="mb-3 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-warn/50 bg-surface px-4 py-2.5 text-left text-sm" onClick={() => { pickJob(missed[0].book.id); openDay(missed[0].key); }}>
+              <BellRing className="size-5 shrink-0 text-warn" />
+              <span className="min-w-0 flex-1"><b className="block">{t('Впишіть касу за {0}', dayLabel(missed[0].key))}{open.length > 1 && `, ${missed[0].book.settings.coffeeShopName}`}</b>{missed.length > 1 && <span className="text-dim">{t('Ще без каси: {0}', shiftsWord(missed.length - 1))}</span>}</span>
+              <ChevronRight className="size-5 shrink-0 text-dim" />
+            </button>
           )}
           <Suspense fallback={<p className="p-10 text-center text-dim">{t('Завантажую…')}</p>}>
             {active === 'schedule' && <Schedule {...shared} season={look.season} />}

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { BellRing, RefreshCw } from 'lucide-react';
 import { addDays, dayLabel, diffDays, weekdayFull } from '../lib/dates.js';
 import { t } from '../lib/i18n.js';
 import { dayInfo, scheduleAt } from '../lib/payroll.js';
 import { GREETINGS } from '../lib/themes.js';
+import Reminder from '../components/Reminder.jsx';
 import Calendar from '../components/Calendar.jsx';
 import { ScheduleForm } from '../components/TermsForm.jsx';
 import { SeasonScene } from '../components/Season.jsx';
@@ -12,6 +13,7 @@ import { MonthNav, Sheet, useToast } from '../components/ui.jsx';
 export default function Schedule({ data, actions, today, month, setMonth, openDay, season }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
+  const [reminding, setReminding] = useState(false);
   const { settings, shifts } = data;
   const now = dayInfo(today, settings, shifts);
   const upcoming = Array.from({ length: 30 }, (_, i) => dayInfo(addDays(today, i + 1), settings, shifts));
@@ -40,8 +42,10 @@ export default function Schedule({ data, actions, today, month, setMonth, openDa
           <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}><RefreshCw className="size-4" /> {t('Графік {0}', `${plan.on}/${plan.off}`)}</button>
         </div>
         <Calendar month={month} settings={settings} shifts={shifts} today={today} onPick={openDay} />
+        {plan.anchorDate && <button type="button" className="btn btn-quiet mt-4 w-full" onClick={() => setReminding(true)}><BellRing className="size-4 text-accent-ink" /> {t('Нагадувати вписати касу')}</button>}
       </section>
 
+      {reminding && <Reminder job={data.id} settings={settings} today={today} onSave={actions.saveSettings} onClose={() => setReminding(false)} />}
       {editing && (
         <Sheet title={t('Мій графік')} onClose={() => setEditing(false)}>
           <ScheduleForm settings={settings} today={today} onSave={(patch) => { actions.saveSettings(patch); setEditing(false); toast(t('Графік оновлено! 📅')); }} />
