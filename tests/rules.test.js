@@ -94,6 +94,39 @@ describe('бариста', () => {
   });
 });
 
+describe('кілька кав\'ярень і оплата за годину', () => {
+  const job = (uid, id = '2') => `${ROOT}/users/${uid}/jobs/${id}`;
+  it('людина веде другу кав\'ярню, а інші й адмін її не бачать', async () => {
+    const db = as('anna');
+    await assertSucceeds(setDoc(doc(db, job('anna')), { coffeeShopName: 'Друга', baseRate: 30, payType: 'hour', shiftHours: 8, currency: 'PLN', closeTime: '21:00' }));
+    await assertSucceeds(getDocs(collection(db, `${ROOT}/users/anna/jobs`)));
+    await assertSucceeds(setDoc(doc(db, `${job('anna')}/shifts/2026-12-02`), { ...okShift, hours: 6.5 }));
+    await assertSucceeds(setDoc(doc(db, `${job('anna')}/payouts/p`), okPayout));
+    for (const other of [as('bohdan'), as('boss'), anon()]) {
+      await assertFails(getDoc(doc(other, job('anna'))));
+      await assertFails(getDocs(collection(other, `${job('anna')}/shifts`)));
+      await assertFails(setDoc(doc(other, `${job('anna')}/shifts/2026-12-03`), okShift));
+      await assertFails(deleteDoc(doc(other, `${job('anna')}/payouts/p`)));
+    }
+    await assertFails(setDoc(doc(as('banned'), job('banned')), { baseRate: 1 }));
+  });
+  it('хибні години, номер і валюта не проходять', async () => {
+    const db = as('anna');
+    await assertSucceeds(setDoc(doc(db, shift('anna')), { ...okShift, hours: '' }));
+    for (const hours of [25, -1, 'x']) await assertFails(setDoc(doc(db, shift('anna')), { ...okShift, hours }));
+    await assertFails(setDoc(doc(db, job('anna', '7')), { baseRate: 1 }));
+    await assertFails(setDoc(doc(db, `${job('anna', 'x')}/shifts/2026-12-02`), okShift));
+    await assertFails(setDoc(doc(db, settings('anna')), { currency: 'ДОВГА' }, { merge: true }));
+  });
+  it('друга кав\'ярня зникає разом з акаунтом', async () => {
+    const db = as('anna');
+    await setDoc(doc(db, job('anna')), { baseRate: 1 });
+    await assertFails(deleteDoc(doc(db, job('anna'))));
+    await assertSucceeds(deleteDoc(doc(db, settings('anna'))));
+    await assertSucceeds(deleteDoc(doc(db, job('anna'))));
+  });
+});
+
 describe('пропозиції', () => {
   const today = Math.floor(Date.now() / 86_400_000);
   const fb = (id) => `${ROOT}/public/data/feedback/${id}`;
