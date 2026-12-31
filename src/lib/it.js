@@ -278,7 +278,7 @@ export const IT = {
   "Ставка (₴ / зміна)": "Paga (₴ / turno)",
   "1-й робочий день": "Primo giorno di lavoro",
   "Перший із робочих днів поспіль.": "Il primo dei giorni di lavoro di fila.",
-  "Кілька відповідей, і графік із зарплатою порахуються самі. Усе можна змінити пізніше.": "Poche risposte e turni e stipendio si calcolano da soli. Tutto si può cambiare dopo.",
+  "Розкажіть про роботу, і графік із зарплатою порахуються самі. Усе це можна будь-коли змінити в меню.": "Raccontaci del lavoro: turni e paga si calcolano da soli. Puoi cambiare tutto nel menu quando vuoi.",
   "Почати": "Inizia",
   "Місяць": "Mese",
   "Пів року": "Sei mesi",
@@ -515,4 +515,9 @@ export const IT = {
   "Минулого місяця": "Il mese scorso",
   "Усього акаунтів": "Account totali",
   "Заходили за 7 днів": "Attivi in 7 giorni",
+  "Наприклад, +380 50 123 45 67": "Ad esempio +380 50 123 45 67",
+  "Найбільше людей": "Più registrazioni",
+  "Спершу нові": "Prima i nuovi",
+  "з нами з {0}": "con noi dal {0}",
+  "Зареєстровано": "Registrazione",
 };

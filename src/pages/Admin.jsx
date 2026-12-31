@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { documentId, getDoc, getDocs, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { Ban, Download, LogOut, Mail, Phone, RefreshCw, Search, Shield, TrendingUp, Unlock, Users, Wallet } from 'lucide-react';
-import { paths } from '../firebase.js';
+import { paths, registrySince } from '../firebase.js';
 import { makeActions, useUserData } from '../useUserData.js';
 import { dayLabel, monthLabel, monthOf, monthRange, shiftsWord, toKey } from '../lib/dates.js';
 import { getLang, L, t } from '../lib/i18n.js';
@@ -16,7 +16,7 @@ import { PayTermsForm } from '../components/TermsForm.jsx';
 import { downloadCsv, Empty, MonthNav, Row, Sheet, StatCard, useToast } from '../components/ui.jsx';
 
 const FILTERS = [{ id: 'all', label: L('Усі') }, { id: 'active', label: L('Активні') }, { id: 'blocked', label: L('Блок') }, { id: 'due', label: L('Не виплачено') }];
-const SORTS = [{ id: 'earned', label: L('За ЗП') }, { id: 'revenue', label: L('За касою') }, { id: 'shifts', label: L('За змінами') }, { id: 'left', label: L('За залишком') }, { id: 'name', label: L("За ім'ям") }];
+const SORTS = [{ id: 'earned', label: L('За ЗП') }, { id: 'revenue', label: L('За касою') }, { id: 'shifts', label: L('За змінами') }, { id: 'left', label: L('За залишком') }, { id: 'name', label: L("За ім'ям") }, { id: 'joined', label: L('Спершу нові') }];
 
 const seen = (iso) => {
   const d = new Date(iso);
@@ -37,7 +37,7 @@ async function loadMonth(uid, month, today) {
   return { sum, money: settle(sum.earned, payoutDocs.docs.map((d) => d.data()), month) };
 }
 
-function Person({ person, self, month: initialMonth, today, onToggleBlock, onClose }) {
+function Person({ person, joined, self, month: initialMonth, today, onToggleBlock, onClose }) {
   const toast = useToast();
   const data = useUserData(person.uid);
   const [month, setMonth] = useState(initialMonth);
@@ -49,7 +49,7 @@ function Person({ person, self, month: initialMonth, today, onToggleBlock, onClo
   const money = settle(sum.earned, data.payouts, month);
 
   return (
-    <Sheet wide title={person.userName || t('Без імені')} subtitle={[person.coffeeShopName, person.age && t('{0} р.', person.age), t('останній вхід: {0}', seen(person.lastActive))].filter(Boolean).join(', ')} onClose={onClose}>
+    <Sheet wide title={person.userName || t('Без імені')} subtitle={[person.coffeeShopName, person.age && t('{0} р.', person.age), joined && t('з нами з {0}', seen(joined)), t('останній вхід: {0}', seen(person.lastActive))].filter(Boolean).join(', ')} onClose={onClose}>
       <div className="mb-4 flex flex-wrap gap-2">
         {person.phone && <a className="btn btn-quiet" href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}><Phone className="size-4" /> {person.phone}</a>}
         {person.email && <a className="btn btn-quiet min-w-0" href={`mailto:${encodeURIComponent(person.email)}`}><Mail className="size-4 shrink-0" /> <span className="truncate">{person.email}</span></a>}
@@ -119,6 +119,15 @@ export default function Admin({ user, today, onExit }) {
     () => setError(t('База не віддала список. Натисніть «Назад» і введіть пароль ще раз: він діє 4 години.'))
   ), []);
 
+  const count = people?.length;
+  const [joined, setJoined] = useState(null);
+  useEffect(() => {
+    if (count === undefined) return undefined;
+    let live = true;
+    registrySince(user).then((map) => live && setJoined(map), () => live && setJoined(false));
+    return () => { live = false; };
+  }, [user, count]);
+
   const ids = (people || []).map((p) => p.uid).sort().join(',');
   useEffect(() => {
     if (!ids) return undefined;
@@ -144,7 +153,7 @@ export default function Admin({ user, today, onExit }) {
     }
   };
 
-  const rows = (people || []).map((p) => ({ ...p, ...figures[p.uid] }));
+  const rows = (people || []).map((p) => ({ ...p, ...figures[p.uid], joined: joined?.[p.uid] || '' }));
   const total = (pick) => rows.reduce((s, r) => s + (r.sum ? pick(r) : 0), 0);
   const loaded = rows.filter((r) => r.sum || r.empty || r.failed).length;
   const failed = rows.filter((r) => r.failed).length;
@@ -157,12 +166,13 @@ export default function Admin({ user, today, onExit }) {
       if (sort === 'shifts') return (b.sum?.worked.length || 0) - (a.sum?.worked.length || 0);
       if (sort === 'left') return (b.money?.left || 0) - (a.money?.left || 0);
       if (sort === 'revenue') return (b.sum?.revenue || 0) - (a.sum?.revenue || 0);
+      if (sort === 'joined') return b.joined.localeCompare(a.joined);
       return (a.userName || '').localeCompare(b.userName || '', getLang());
     });
 
   const exportCsv = () => downloadCsv(`baristaflow-${month}.csv`, toCsv([
-    [L("Ім'я"), L("Кав'ярня"), L('Номер телефону'), L('Email'), L('Змін'), L('Без каси'), L('Каса'), L('Ставка'), L('Бонус від каси'), L('Премії'), L('Штрафи й нестачі'), L('До виплати'), L('Виплачено'), L('Залишок'), L('Чайові'), L('Статус')].map((h) => t(h)),
-    ...shown.filter((r) => r.sum).map((r) => [r.userName, r.coffeeShopName, r.phone, r.email, r.sum.worked.length, r.sum.missing.length, r.sum.revenue, r.sum.base, r.sum.bonus, r.money.bonus, r.money.fines, r.money.due, r.money.paid, r.money.left, r.sum.tips, r.blocked ? t('Заблоковано') : t('Активний')]),
+    [L("Ім'я"), L("Кав'ярня"), L('Номер телефону'), L('Email'), L('Зареєстровано'), L('Змін'), L('Без каси'), L('Каса'), L('Ставка'), L('Бонус від каси'), L('Премії'), L('Штрафи й нестачі'), L('До виплати'), L('Виплачено'), L('Залишок'), L('Чайові'), L('Статус')].map((h) => t(h)),
+    ...shown.filter((r) => r.sum).map((r) => [r.userName, r.coffeeShopName, r.phone, r.email, r.joined && toKey(new Date(r.joined)), r.sum.worked.length, r.sum.missing.length, r.sum.revenue, r.sum.base, r.sum.bonus, r.money.bonus, r.money.fines, r.money.due, r.money.paid, r.money.left, r.sum.tips, r.blocked ? t('Заблоковано') : t('Активний')]),
   ]));
 
   if (error) return <section className="card p-6"><h1 className="mb-2 font-bold">{t('Адмін-панель недоступна')}</h1><p className="text-sm text-dim">{error}</p><button type="button" className="btn btn-quiet mt-4" onClick={onExit}>{t('Назад')}</button></section>;
@@ -196,7 +206,7 @@ export default function Admin({ user, today, onExit }) {
       </div>
       {failed > 0 && <p role="alert" className="text-sm text-bad">{t('Не завантажилось записів: {0} з {1}. Суми вище неповні, оновіть їх.', failed, rows.length)}</p>}
 
-      <Signups user={user} people={people} today={today} />
+      <Signups joined={joined} people={people} today={today} />
 
       <FeedbackList people={people} onOpen={setOpenUid} />
 
@@ -219,25 +229,26 @@ export default function Admin({ user, today, onExit }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm whitespace-nowrap">
             <thead className="bg-sunken text-dim">
-              <tr>{[t('Бариста / Контакти'), t('Залишок'), t('Нараховано'), t('Змін'), t('Каса'), t('Чайові')].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}<th className="px-4 py-3 text-right font-medium">{t('Статус / Дія')}</th></tr>
+              <tr>{[t('Бариста / Контакти'), t('Залишок'), t('Нараховано'), t('Змін'), t('Каса'), t('Чайові'), t('Зареєстровано')].map((h) => <th key={h} className="px-3 py-3 font-medium">{h}</th>)}<th className="px-3 py-3 text-right font-medium">{t('Статус / Дія')}</th></tr>
             </thead>
             <tbody className="divide-y divide-line">
               {shown.map((r) => (
                 <tr key={r.uid} onClick={() => setOpenUid(r.uid)} className="cursor-pointer hover:bg-accent/8">
-                  <td className="max-w-56 px-4 py-3">
+                  <td className="max-w-48 px-3 py-3">
                     <button type="button" className="block max-w-full truncate text-left font-bold">{r.userName || t('Без імені')}{r.age ? <span className="font-normal text-dim"> ({t('{0} р.', r.age)})</span> : null}{r.uid === user.uid && <span className="font-normal text-dim"> {t('(ви)')}</span>}</button>
                     <span className="block truncate text-xs text-dim">{r.blocked && <b className="text-bad">{t('Блок')} · </b>}{r.coffeeShopName || r.email || '–'}</span>
                   </td>
                   {r.sum ? (
                     <>
-                      <td className={`px-4 py-3 font-bold ${r.money.left > 0 ? 'text-accent-ink' : 'text-good'}`}>{r.money.left > 0 ? uah(r.money.left) : r.money.left < 0 ? t('переплата {0}', uah(-r.money.left)) : r.money.due ? t('Виплачено') : uah(0)}</td>
-                      <td className="px-4 py-3">{uah(r.money.due)}</td>
-                      <td className="px-4 py-3">{r.sum.worked.length}</td>
-                      <td className="px-4 py-3">{uah(r.sum.revenue)}</td>
-                      <td className="px-4 py-3 text-tips">{uah(r.sum.tips)}</td>
+                      <td className={`px-3 py-3 font-bold ${r.money.left > 0 ? 'text-accent-ink' : 'text-good'}`}>{r.money.left > 0 ? uah(r.money.left) : r.money.left < 0 ? t('переплата {0}', uah(-r.money.left)) : r.money.due ? t('Виплачено') : uah(0)}</td>
+                      <td className="px-3 py-3">{uah(r.money.due)}</td>
+                      <td className="px-3 py-3">{r.sum.worked.length}</td>
+                      <td className="px-3 py-3">{uah(r.sum.revenue)}</td>
+                      <td className="px-3 py-3 text-tips">{uah(r.sum.tips)}</td>
                     </>
-                  ) : <td colSpan={5} className="px-4 py-3 text-dim">{r.failed ? t('Не завантажилось') : r.empty ? t('Профіль порожній') : t('Рахую…')}</td>}
-                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                  ) : <td colSpan={5} className="px-3 py-3 text-dim">{r.failed ? t('Не завантажилось') : r.empty ? t('Профіль порожній') : t('Рахую…')}</td>}
+                  <td className="px-3 py-3 text-dim">{r.joined ? toKey(new Date(r.joined)).split('-').reverse().join('.') : '–'}</td>
+                  <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     {r.uid !== user.uid && <button type="button" onBlur={() => setSure(null)} onClick={() => { if (r.blocked || sure === r.uid) { toggleBlock(r); setSure(null); } else setSure(r.uid); }} className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${r.blocked ? 'border-good/40 bg-good/10 text-good' : 'border-bad/40 bg-bad/10 text-bad'}`}>
                       {r.blocked ? <><Unlock className="size-3.5" /> {t('Розблокувати')}</> : <><Ban className="size-3.5" /> {sure === r.uid ? t('Точно?') : t('Заблокувати')}</>}
                     </button>}
@@ -250,7 +261,7 @@ export default function Admin({ user, today, onExit }) {
         {!shown.length && <Empty>{people.length ? t('За цими фільтрами акаунтів не знайдено.') : t('Поки ніхто не зареєструвався.')}</Empty>}
       </section>
 
-      {person && <Person person={person} self={person.uid === user.uid} month={month} today={today} onToggleBlock={toggleBlock} onClose={() => { setOpenUid(null); setReload(reload + 1); }} />}
+      {person && <Person person={person} joined={joined?.[person.uid]} self={person.uid === user.uid} month={month} today={today} onToggleBlock={toggleBlock} onClose={() => { setOpenUid(null); setReload(reload + 1); }} />}
     </div>
   );
 }

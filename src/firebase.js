@@ -58,16 +58,16 @@ export const paths = {
 export async function registrySince(user) {
   const host = USE_EMULATORS ? 'http://127.0.0.1:8080' : 'https://firestore.googleapis.com';
   const base = `${host}/v1/projects/${app.options.projectId}/databases/(default)/documents/${ROOT.join('/')}/public/data/users?pageSize=300&mask.fieldPaths=lastActive`;
-  const dates = [];
+  const joined = {}; // uid: час створення
   let next = '';
   do {
     const res = await fetch(base + (next && `&pageToken=${encodeURIComponent(next)}`), { headers: { authorization: `Bearer ${await user.getIdToken()}` } });
     if (!res.ok) throw new Error(`http ${res.status}`);
     const page = await res.json();
-    dates.push(...(page.documents || []).map((d) => d.createTime));
+    for (const d of page.documents || []) joined[d.name.split('/').pop()] = d.createTime;
     next = page.nextPageToken || '';
   } while (next);
-  return dates;
+  return joined;
 }
 
 // true, якщо всі локальні записи дійшли до сервера.

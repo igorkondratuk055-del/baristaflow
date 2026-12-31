@@ -18,7 +18,7 @@ import VerifyEmail from './components/VerifyEmail.jsx';
 import Join from './components/Join.jsx';
 import DevLogin from './components/DevLogin.jsx';
 import DayModal from './components/DayModal.jsx';
-import Auth, { pending } from './pages/Auth.jsx';
+import Auth from './pages/Auth.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import Schedule from './pages/Schedule.jsx';
 import Salary from './pages/Salary.jsx';
@@ -142,12 +142,6 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
 
   useEffect(() => { if (status === 'ready' && settings.lang) onLang(settings.lang); }, [status, settings.lang, onLang]);
 
-  useEffect(() => {
-    if (status !== 'missing' || !pending.settings) return;
-    actions.saveSettings(pending.settings);
-    pending.settings = null;
-  }, [status, actions]);
-
   // Контакти для адміна. Суми сюди не пишемо: адмін-панель рахує їх із самих змін.
   const contact = JSON.stringify([settings.userName, settings.phone || '', settings.coffeeShopName || '', settings.age || '']);
   useEffect(() => {
@@ -177,7 +171,6 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
   if (deleting) return <DeleteAccount user={user} onClose={() => setDeleting(false)} />;
   if (status === 'loading') return <Splash text={online ? undefined : t('Немає інтернету. Чекаю на зв’язок, щоб завантажити дані.')} />;
   if (status === 'denied') return <Splash text={t('База не дала доступу до вашого профілю. Оновіть сторінку або увійдіть ще раз.')}><button type="button" className="btn btn-quiet" onClick={logoutAndWipe}>{t('Вийти')}</button></Splash>;
-  if (status === 'missing' && pending.settings) return <Splash />;
   if (status === 'missing' || !settings.userName) return <Onboarding user={user} today={today} onSave={actions.saveSettings} onLogout={logoutAndWipe} />;
 
   const showDev = tab === 'admin' && devOpen && isAdmin;
@@ -343,7 +336,7 @@ export default function App() {
   return (
     <ToastProvider>
       <SeasonBackdrop season={look.season} />
-      {user === undefined || !lang ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : gate ? <Auth key={gate} start={gate} today={today} lang={lang} onLang={onLang} onDemo={() => goAuth(null)} /> : <Main key="demo" look={look} setLook={setLook} lang={lang} onLang={onLang} onAuth={goAuth} />}
+      {user === undefined || !lang ? <Splash /> : user ? <Main key={user.uid} user={user} look={look} setLook={setLook} lang={lang} onLang={onLang} /> : gate ? <Auth key={gate} start={gate} lang={lang} onLang={onLang} onDemo={() => goAuth(null)} /> : <Main key="demo" look={look} setLook={setLook} lang={lang} onLang={onLang} onAuth={goAuth} />}
     </ToastProvider>
   );
 }

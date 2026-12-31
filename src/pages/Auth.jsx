@@ -3,8 +3,7 @@ import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordRese
 import { Coffee, Eye, EyeOff, Lock, Mail, Play, ShieldCheck } from 'lucide-react';
 import { auth } from '../firebase.js';
 import { L, LANGS, t } from '../lib/i18n.js';
-import { Field, Segmented, useToast } from '../components/ui.jsx';
-import { emptyProfile, ProfileFields, toSettings } from './Onboarding.jsx';
+import { Field, PhoneInput, Segmented, useToast } from '../components/ui.jsx';
 
 const ERRORS = {
   'auth/email-already-in-use': L('Ця пошта вже зареєстрована. Спробуйте увійти.'),
@@ -27,15 +26,17 @@ export function Brand({ children }) {
   );
 }
 
-// Профіль із форми реєстрації. Main збереже його, щойно акаунт створиться.
-export const pending = { settings: null };
+// Ім'я й телефон із реєстрації. Їх забирає бланк про роботу, що відкривається одразу після неї.
+export const signup = { person: null };
 
-export default function Auth({ start, today, lang, onLang, onDemo }) {
-  const [f, setF] = useState(() => emptyProfile(today));
+export default function Auth({ start, lang, onLang, onDemo }) {
   const toast = useToast();
   const [mode, setMode] = useState(start);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [userName, setUserName] = useState('');
+  const [age, setAge] = useState('');
+  const [phone, setPhone] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -46,12 +47,11 @@ export default function Auth({ start, today, lang, onLang, onDemo }) {
     setError('');
     if (isNew && password.length < 8) return setError(t('Для нового акаунта потрібно щонайменше 8 символів.'));
     setBusy(true);
-    pending.settings = isNew ? toSettings(f, email.trim(), today) : null;
+    signup.person = isNew ? { userName: userName.trim(), age, phone: phone.trim() } : null;
     try {
       const { user } = await (isNew ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(auth, email.trim(), password);
       if (isNew) sendEmailVerification(user).catch((err) => console.warn('Лист не надіслано:', err.code));
     } catch (err) {
-      pending.settings = null;
       setError(t(ERRORS[err.code] || L('Не вдалося увійти. Спробуйте ще раз.')));
       setBusy(false);
     }
@@ -90,7 +90,15 @@ export default function Auth({ start, today, lang, onLang, onDemo }) {
               </button>
             </span>
           </Field>
-          {isNew && <ProfileFields f={f} setF={setF} />}
+          {isNew && (
+            <>
+              <div className="grid grid-cols-[1fr_6rem] gap-3">
+              <Field label={t("Ім'я")}><input className="field" name="userName" required maxLength={100} autoComplete="given-name" placeholder={t('Наприклад, Аня')} value={userName} onChange={(e) => setUserName(e.target.value)} /></Field>
+              <Field label={t('Вік')}><input type="number" name="age" inputMode="numeric" min="14" max="99" className="field" value={age} onChange={(e) => setAge(e.target.value)} /></Field>
+              </div>
+              <Field label={t('Номер телефону')} hint={t('Бачить лише адміністратор.')}><PhoneInput value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+            </>
+          )}
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
           <button className="btn btn-primary min-h-12 w-full" disabled={busy}>{busy ? t('Зачекайте...') : isNew ? t('Створити акаунт ☕') : t('Увійти в BaristaFlow')}</button>
           {!isNew && <button type="button" className="btn w-full text-dim hover:text-ink" onClick={reset}>{t('Забули пароль?')}</button>}

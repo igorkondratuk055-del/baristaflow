@@ -7,7 +7,7 @@ import JobForm from '../components/JobForm.jsx';
 import LangPicker from '../components/LangPicker.jsx';
 import LookPicker from '../components/LookPicker.jsx';
 import { PayTermsForm } from '../components/TermsForm.jsx';
-import { Field, MoneyInput, Sheet, useToast } from '../components/ui.jsx';
+import { Field, MoneyInput, PhoneInput, Sheet, useToast } from '../components/ui.jsx';
 
 function ProfileForm({ settings, onSave }) {
   const [f, setF] = useState({
@@ -23,7 +23,7 @@ function ProfileForm({ settings, onSave }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t("Ім'я")}><input className="field" required maxLength={100} value={f.userName} onChange={on('userName')} /></Field>
         <Field label={t("Кав'ярня")}><input className="field" maxLength={120} value={f.coffeeShopName} onChange={on('coffeeShopName')} /></Field>
-        <Field label={t('Номер телефону')} hint={t('Бачить лише адміністратор.')}><input type="tel" className="field" maxLength={40} value={f.phone} onChange={on('phone')} /></Field>
+        <Field label={t('Номер телефону')} hint={t('Бачить лише адміністратор.')}><PhoneInput value={f.phone} onChange={on('phone')} /></Field>
         <Field label={t("Вік (необов'язково)")}><input inputMode="numeric" className="field" maxLength={2} value={f.age} onChange={(e) => setF({ ...f, age: e.target.value.replace(/\D/g, '') })} /></Field>
         <Field label={t('Ціль на місяць, ₴')} hint={t('Порожнє поле прибирає ціль.')}><MoneyInput value={f.monthlyGoal} onChange={on('monthlyGoal')} /></Field>
       </div>
@@ -78,7 +78,7 @@ export default function SettingsPage({ data, actions, today, prefs, onLogout, on
 
       {moving && (
         <Sheet title={t("Нова кав'ярня")} subtitle={t('Змініть лише те, що відрізняється.')} onClose={() => setMoving(false)}>
-          <JobForm settings={settings} today={today} onSave={(job) => { actions.saveSettings(changeJob(settings, job)); setMoving(false); toast(t("Готово! Тепер рахую за умовами нової кав'ярні.")); }} />
+          <JobForm settings={settings} today={today} submitLabel={t('Перейти на нову кавʼярню')} onSave={(job) => { actions.saveSettings(changeJob(settings, job)); setMoving(false); toast(t("Готово! Тепер рахую за умовами нової кав'ярні.")); }} />
         </Sheet>
       )}
       {privacy && (

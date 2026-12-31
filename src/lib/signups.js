@@ -20,6 +20,14 @@ export function signupRows(dates, unit, today) {
   return rows;
 }
 
+// Місяць, коли прийшло найбільше людей за весь час. За рівної кількості береться новіший.
+export function bestMonth(dates) {
+  const counts = {};
+  for (const date of dates) { const m = monthOf(toKey(new Date(date))); counts[m] = (counts[m] || 0) + 1; }
+  const [id, count] = Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0] || [];
+  return id ? { name: monthLabel(id), count } : null;
+}
+
 // Хто відкривав застосунок за останні days днів, разом із сьогоднішнім.
 export function activeSince(people, today, days) {
   const from = addDays(today, 1 - days);

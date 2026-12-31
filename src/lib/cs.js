@@ -278,7 +278,7 @@ export const CS = {
   "Ставка (₴ / зміна)": "Sazba (₴ / směna)",
   "1-й робочий день": "První pracovní den",
   "Перший із робочих днів поспіль.": "První z pracovních dnů v řadě.",
-  "Кілька відповідей, і графік із зарплатою порахуються самі. Усе можна змінити пізніше.": "Pár odpovědí a rozvrh i výplata se spočítají samy. Vše lze později změnit.",
+  "Розкажіть про роботу, і графік із зарплатою порахуються самі. Усе це можна будь-коли змінити в меню.": "Řekněte nám o práci a rozvrh i výplata se spočítají samy. Vše můžete kdykoli změnit v menu.",
   "Почати": "Začít",
   "Місяць": "Měsíc",
   "Пів року": "Půl roku",
@@ -515,4 +515,9 @@ export const CS = {
   "Минулого місяця": "Minulý měsíc",
   "Усього акаунтів": "Účtů celkem",
   "Заходили за 7 днів": "Aktivní za 7 dní",
+  "Наприклад, +380 50 123 45 67": "Například +380 50 123 45 67",
+  "Найбільше людей": "Nejvíc lidí",
+  "Спершу нові": "Nejdřív noví",
+  "з нами з {0}": "s námi od {0}",
+  "Зареєстровано": "Registrace",
 };

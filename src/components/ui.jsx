@@ -109,6 +109,11 @@ export function MoneyInput({ value, onChange, className = '', ...rest }) {
   );
 }
 
+// Номер обов'язковий: від 9 знаків, далі формат не нав'язуємо, бо країни різні.
+export function PhoneInput(props) {
+  return <input type="tel" name="phone" autoComplete="tel" className="field" required maxLength={40} pattern="[+0-9 \(\)\-]{9,40}" title={tr('Наприклад, +380 50 123 45 67')} placeholder="+380 XX XXX XX XX" {...props} />;
+}
+
 export function Segmented({ options, value, onChange, label }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-xl border border-line bg-sunken p-1">

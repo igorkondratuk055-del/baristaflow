@@ -1,23 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
-import { registrySince } from '../firebase.js';
 import { t } from '../lib/i18n.js';
-import { activeSince, signupRows } from '../lib/signups.js';
+import { activeSince, bestMonth, signupRows } from '../lib/signups.js';
 import { Empty, Row, Segmented } from './ui.jsx';
 
-export default function Signups({ user, people, today }) {
-  const [dates, setDates] = useState(null);
-  const [failed, setFailed] = useState(false);
+// joined: uid і час реєстрації; null, поки вантажиться, false, якщо не вийшло.
+export default function Signups({ joined, people, today }) {
   const [unit, setUnit] = useState('week');
   const total = people.length;
 
-  useEffect(() => {
-    let live = true;
-    registrySince(user).then((list) => { if (live) { setDates(list); setFailed(false); } }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [user, total]);
-
-  const rows = dates ? signupRows(dates, unit, today) : [];
+  const dates = Object.values(joined || {});
+  const rows = signupRows(dates, unit, today);
+  const best = bestMonth(dates);
   const max = Math.max(...rows.map((r) => r.count), 1);
   return (
     <section className="card p-4 sm:p-5" aria-label={t('Нові реєстрації')}>
@@ -25,7 +19,7 @@ export default function Signups({ user, people, today }) {
         <h2 className="flex items-center gap-2 font-bold"><UserPlus className="size-5 text-accent-ink" /> {t('Нові реєстрації')}</h2>
         <div className="min-w-48"><Segmented label={t('За який час')} value={unit} onChange={setUnit} options={[{ id: 'week', label: t('Тижні') }, { id: 'month', label: t('Місяці') }]} /></div>
       </div>
-      {failed ? <Empty>{t('Статистика не завантажилась. Оновіть сторінку.')}</Empty> : !dates ? <Empty>{t('Завантажую…')}</Empty> : (
+      {joined === false ? <Empty>{t('Статистика не завантажилась. Оновіть сторінку.')}</Empty> : !joined ? <Empty>{t('Завантажую…')}</Empty> : (
         <div className="grid items-end gap-5 md:grid-cols-[1fr_16rem]">
           <ul className="flex h-40 gap-1.5">
             {rows.map((r) => (
@@ -40,6 +34,7 @@ export default function Signups({ user, people, today }) {
           <div className="space-y-1.5">
             <Row strong label={unit === 'week' ? t('Цього тижня') : t('Цього місяця')} value={rows.at(-1).count} tone="text-accent-ink" />
             <Row label={unit === 'week' ? t('Минулого тижня') : t('Минулого місяця')} value={rows.at(-2).count} />
+            {best && <Row label={t('Найбільше людей')} value={`${best.name}: ${best.count}`} />}
             <Row label={t('Усього акаунтів')} value={total} />
             <Row label={t('Заходили за 7 днів')} value={activeSince(people, today, 7)} />
           </div>
