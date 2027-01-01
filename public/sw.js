@@ -1,6 +1,6 @@
 // Кешує лише файли самого застосунку. Дані барист сюди не потрапляють:
 // їх зберігає Firestore і стирає при виході.
-const CACHE = 'baristaflow-v3';
+const CACHE = 'baristaflow-v4';
 
 self.addEventListener('install', (event) => {
   // Одразу зберігаємо сторінку та її скрипти, щоб офлайн працював уже після першого візиту.
@@ -26,6 +26,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/game/')) return; // гра окрема: її сторінка не повинна замінити збережений застосунок
 
   const save = (key) => (response) => {
     if (response.ok) {

@@ -103,6 +103,38 @@ service cloud.firestore {
           && request.resource.data.status in ['new', 'done'];
       }
 
+      // --- Рейтинг гри: найкраща каса кожного ніка на кожному пристрої ---
+      // Грають і без входу, тому замість акаунта є таємниця пристрою. Назва документа це її SHA-256.
+      // Рекорд приймаємо, лише коли в тому самому записі показано таємницю, тож чужий рядок не змінити.
+      match /public/data/gameKeys/{id} {
+        allow create, update: if request.resource.data.keys().hasOnly(['key', 'at'])
+          && request.resource.data.key is string
+          && request.resource.data.key.size() >= 16 && request.resource.data.key.size() <= 120
+          && request.resource.data.at == request.time
+          && hashing.sha256(request.resource.data.key).toHexString().lower() == id;
+        allow read, delete: if false;
+      }
+      match /public/data/gameScores/{id} {
+        function gameCount(v, max) {
+          return v is int && v >= 0 && v <= max;
+        }
+        function validScore() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['nick', 'cash', 'tips', 'laps', 'at'])
+            && d.nick is string && d.nick.size() >= 1 && d.nick.size() <= 20
+            && gameCount(d.cash, 1000000) && gameCount(d.tips, 1000000) && gameCount(d.laps, 1000)
+            && d.at == request.time;
+        }
+        function showedKey() {
+          return getAfter(/databases/$(database)/documents/artifacts/$(app)/public/data/gameKeys/$(id)).data.at == request.time;
+        }
+        allow list: if request.query.limit <= 50;
+        allow create: if validScore() && showedKey();
+        allow update: if validScore() && showedKey() && request.resource.data.cash >= resource.data.cash;
+        // Непристойний нік може прибрати адмін.
+        allow delete: if isAdmin();
+      }
+
       // --- Особисті дані баристи ---
       match /users/{uid} {
         function listOrNone(d, key, max) {

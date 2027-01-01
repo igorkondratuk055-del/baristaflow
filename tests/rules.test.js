@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { createHash } from 'node:crypto';
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 const ROOT = 'artifacts/barista-flow-app';
 const reg = (uid) => `${ROOT}/public/data/users/${uid}`;
@@ -201,6 +202,40 @@ describe('захист адмінки', () => {
     await assertFails(setDoc(doc(db, reg('fake')), { userName: 'Спам' }, { merge: true }));
     await assertSucceeds(setDoc(doc(db, settings('fake')), { userName: 'Нова', baseRate: 1330 }));
     await assertSucceeds(setDoc(doc(db, shift('fake')), okShift));
+  });
+});
+
+describe('рейтинг гри', () => {
+  const key = 'phone-1-aaaaaaaaaaaa:раф';
+  const id = createHash('sha256').update(key).digest('hex');
+  const score = { nick: 'Раф', cash: 500, tips: 40, laps: 1 };
+  const send = (db, data = score, secret = key, at = id) => {
+    const batch = writeBatch(db);
+    if (secret) batch.set(doc(db, `${ROOT}/public/data/gameKeys/${at}`), { key: secret, at: serverTimestamp() });
+    batch.set(doc(db, `${ROOT}/public/data/gameScores/${at}`), { ...data, at: serverTimestamp() });
+    return batch.commit();
+  };
+  const top = (db, n) => getDocs(query(collection(db, `${ROOT}/public/data/gameScores`), orderBy('cash', 'desc'), ...(n ? [limit(n)] : [])));
+  it('рекорд без входу записується, росте й видно всім', async () => {
+    await assertSucceeds(send(anon()));
+    await assertSucceeds(send(anon(), { ...score, cash: 900 }));
+    await assertFails(send(anon(), { ...score, cash: 100 }));
+    await assertSucceeds(top(anon(), 20));
+    await assertFails(top(anon()));
+  });
+  it('чужий рядок без таємниці не змінити', async () => {
+    await assertSucceeds(send(anon()));
+    await assertFails(send(anon(), { ...score, cash: 9000 }, null));
+    await assertFails(send(anon(), { ...score, cash: 9000 }, 'phone-2-bbbbbbbbbbbb:раф'));
+    await assertFails(getDoc(doc(anon(), `${ROOT}/public/data/gameKeys/${id}`)));
+    await assertFails(getDocs(collection(as('anna'), `${ROOT}/public/data/gameKeys`)));
+  });
+  it('хибне не приймає, прибирає рядок лише адмін', async () => {
+    for (const bad of [{ cash: -1 }, { cash: 1000001 }, { cash: '5' }, { nick: '' }, { nick: 'я'.repeat(21) }, { extra: 1 }]) await assertFails(send(anon(), { ...score, ...bad }));
+    await assertSucceeds(send(anon()));
+    const row = `${ROOT}/public/data/gameScores/${id}`;
+    await assertFails(deleteDoc(doc(as('anna'), row)));
+    await assertSucceeds(deleteDoc(doc(as('boss'), row)));
   });
 });
 

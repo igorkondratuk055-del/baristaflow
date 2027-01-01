@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { onSnapshot, setDoc } from 'firebase/firestore';
-import { BarChart3, Ban, BellRing, Calculator, Calendar as CalendarIcon, ChevronRight, Coffee, Heart, LogOut, MailCheck, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, Store, WifiOff } from 'lucide-react';
+import { BarChart3, Ban, BellRing, Calculator, Calendar as CalendarIcon, ChevronRight, Coffee, Gamepad2, Heart, LogOut, MailCheck, MessageSquarePlus, Palette, Settings, Smartphone, Sparkles, Store, WifiOff } from 'lucide-react';
 import { DONATE_URL } from './config.js';
 import { allSynced, auth, leaving, logoutAndWipe, paths } from './firebase.js';
 import { makeActions, useUserData } from './useUserData.js';
@@ -25,6 +25,7 @@ import Onboarding from './pages/Onboarding.jsx';
 import Schedule from './pages/Schedule.jsx';
 import Salary from './pages/Salary.jsx';
 import Cash from './pages/Cash.jsx';
+import Game from './pages/Game.jsx';
 import SettingsPage, { LookSettings } from './pages/SettingsPage.jsx';
 
 const Assistant = lazy(() => import('./pages/Assistant.jsx'));
@@ -35,6 +36,7 @@ const TABS = [
   { id: 'salary', label: L('Статистика'), short: L('Стат'), icon: BarChart3 },
   { id: 'cash', label: L('Каса / Z-звіт'), short: L('Каса'), icon: Calculator },
   { id: 'assistant', label: L('АІ-помічник'), short: L('АІ'), icon: Sparkles },
+  { id: 'game', label: L('Гра'), short: L('Гра'), icon: Gamepad2 },
   { id: 'settings', label: L('Налаштування'), short: L('Меню'), icon: Settings },
 ];
 
@@ -266,6 +268,7 @@ function Main({ user = null, look, setLook, lang, onLang, onAuth }) {
             {active === 'schedule' && <Schedule {...shared} season={look.season} />}
             {active === 'salary' && <Salary {...shared} />}
             {active === 'cash' && <Cash {...shared} />}
+            {active === 'game' && <Game />}
             {active === 'assistant' && <Assistant data={data} actions={actions} user={user} verified={verified} onVerified={checkVerified} today={today} messages={messages} setMessages={setMessages} onJoin={demo ? join : undefined} />}
             {active === 'settings' && <SettingsPage {...shared} prefs={prefs} onJoin={demo ? join : undefined} onLogout={logout} onDelete={demo || isAdmin ? null : () => setDeleting(true)} onDev={() => (devOpen && isAdmin ? goTo('admin') : setDevLogin(true))} />}
             {showDev && <Admin user={user} today={today} onExit={() => { setDevOpen(false); goTo('settings'); }} />}

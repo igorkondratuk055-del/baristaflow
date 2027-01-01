@@ -555,4 +555,10 @@ export const IT = {
   "За зміну виходить {0}. Якщо працювали довше чи менше, впишіть години в самій зміні.": "Sono {0} a turno. Se hai lavorato di più o di meno, inserisci le ore nel turno stesso.",
   "Суми не перераховуються, міняється лише знак.": "Gli importi non vengono convertiti, cambia solo il simbolo.",
   "Щоб підтвердити, що акаунт ваш, якщо втратите доступ до пошти. Бачить лише адміністратор.": "Per confermare che l'account è tuo se perdi l'accesso all'email. Lo vede solo l'amministrazione.",
+  "Гра": "Gioco",
+  "Зміна баристи у 3D": "Un turno da barista in 3D",
+  "Варіть каву, виконуйте замовлення й гладьте кота, поки цілі нерви. Усередині 38 приколів.": "Prepara il caffè, servi gli ordini e accarezza il gatto finché reggono i nervi. Ci sono 38 situazioni folli.",
+  "Грати": "Gioca",
+  "Гра відкриється на весь екран. Для неї потрібен інтернет.": "Il gioco si apre a schermo intero e richiede internet.",
+  "Гра українською мовою.": "Il gioco è in ucraino.",
 };
